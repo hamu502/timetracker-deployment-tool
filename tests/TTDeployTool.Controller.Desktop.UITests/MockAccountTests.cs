@@ -30,9 +30,11 @@ public class MockAccountTests
         AppSession.WaitUntil(() => AppSession.Clipboard().Contains('@'), "アカウント名がコピーされる");
 
         app.Invoke("Nav.Account");
+        // 押すとメニューが閉じるため、先にほかの項目を確かめる
+        app.FindAnywhere("Menu.Account.SignOut");
+        app.FindAnywhere("Menu.Account.Switch");
         app.FindAnywhere("Menu.Account.Portal").Patterns.Invoke.Pattern.Invoke();
         AppSession.WaitUntil(() => Events().Any(e => e.Kind == FixtureEvents.OpenUri && e.Text.StartsWith("https://portal.azure.com/", StringComparison.Ordinal)), "Azure Portal を開く");
-        app.FindAnywhere("Menu.Account.SignOut");
     });
 
     [Fact]
@@ -49,13 +51,17 @@ public class MockAccountTests
     [Fact]
     public void The_Pane_Width_And_Collapse_Should_Survive_A_Restart() => WithFixture(app =>
     {
-        int GripX(AppSession a) => a.Find("Nav.Grip").BoundingRectangle.X - a.Window.BoundingRectangle.X;
+        // つまみの位置は、左のメニューの項目（サインイン）の左の端から測る（ウィンドウの枠の位置に左右されない）
+        int GripX(AppSession a) => a.Find("Nav.Grip").BoundingRectangle.X - a.Find("Nav.Target").BoundingRectangle.X;
+        app.Find("Nav.Target");
         var before = GripX(app);
         // つまみにフォーカスして → を 2 回（10 ずつ）
         app.Find("Nav.Grip").Focus();
         AppSession.Press(VirtualKeyShort.RIGHT);
         AppSession.Press(VirtualKeyShort.RIGHT);
-        AppSession.WaitUntil(() => Math.Abs(GripX(app) - (before + 20)) <= 3, "→ で 10 ずつ広がる");
+        var now = before;
+        AppSession.TryWait(() => Math.Abs((now = GripX(app)) - (before + 20)) <= 3, null);
+        now.Should().BeCloseTo(before + 20, 3, $"→ を 2 回で 20 広がる（前 {before}・後 {now}）");
         var widened = GripX(app);
 
         app.CloseAndWait().Should().BeTrue("ジョブが無ければ閉じると終わる");
