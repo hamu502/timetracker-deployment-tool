@@ -291,17 +291,7 @@ internal sealed class TableBinder<T>
         if (RowMenu?.Invoke(MenuRows) is not { Count: > 0 } items)
             return;
         menu.Items.Add(new MenuFlyoutSeparator());
-        foreach (var item in items)
-        {
-            if (item.StartsGroup)
-                menu.Items.Add(new MenuFlyoutSeparator());
-            var entry = new MenuFlyoutItem { Text = item.Label, IsEnabled = item.IsEnabled };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(entry, "Menu." + item.Id);
-            if (item.IsDanger)
-                entry.Foreground = (Microsoft.UI.Xaml.Media.Brush)Microsoft.UI.Xaml.Application.Current.Resources["SystemFillColorCriticalBrush"];
-            entry.Click += (_, _) => _ = item.Run();
-            menu.Items.Add(entry);
-        }
+        MenuItems.AddTo(menu, items);
     }
 
     private void Copy(string text)

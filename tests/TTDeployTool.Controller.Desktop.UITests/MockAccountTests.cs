@@ -1,0 +1,74 @@
+using FlaUI.Core.WindowsAPI;
+using FluentAssertions;
+using TTDeployTool.Controller.Desktop.Fixtures;
+using Xunit;
+using static TTDeployTool.Controller.Desktop.UITests.MockUiTests;
+
+namespace TTDeployTool.Controller.Desktop.UITests;
+
+/// <summary>
+/// 左のメニューの幅・畳む・アカウントの欄とメニュー・料金の数える範囲（No.94。Blazor 版の desktop-blazor-hybrid.md の 16.24・16.25 と同じ仕様）のモックの UI テスト。
+/// 幅の決まり（180〜420・10 ずつ・保存）、アカウントのメニューの項目、削除したデプロイの料金は Core の AccountAndNavigationTests・DeletedDeploymentCostTests で確かめている。
+/// ここでは、画面の部品が Core につながることを見る。
+/// </summary>
+public class MockAccountTests
+{
+    [Fact]
+    public void The_Account_Menu_Should_Copy_The_Name_And_Open_The_Portal() => WithFixture(app =>
+    {
+        // サインインする前は「サインインする」だけ
+        app.Invoke("Nav.Account");
+        app.FindAnywhere("Menu.Account.SignIn");
+        AppSession.Press(VirtualKeyShort.ESCAPE);
+
+        SignIn(app);
+        app.TextOf("Account.Name").Should().NotContain("@", "1 行目はユーザー名");
+        app.TextOf("Account.Domain").Should().StartWith("@", "2 行目はドメイン");
+        app.Invoke("Nav.Account");
+        app.FindAnywhere("Account.Menu").Name.Should().Contain("@", "メニューの頭に全文");
+        app.FindAnywhere("Menu.Account.Copy").Patterns.Invoke.Pattern.Invoke();
+        AppSession.WaitUntil(() => AppSession.Clipboard().Contains('@'), "アカウント名がコピーされる");
+
+        app.Invoke("Nav.Account");
+        app.FindAnywhere("Menu.Account.Portal").Patterns.Invoke.Pattern.Invoke();
+        AppSession.WaitUntil(() => Events().Any(e => e.Kind == FixtureEvents.OpenUri && e.Text.StartsWith("https://portal.azure.com/", StringComparison.Ordinal)), "Azure Portal を開く");
+        app.FindAnywhere("Menu.Account.SignOut");
+    });
+
+    [Fact]
+    public void The_Cost_Band_Should_Say_What_It_Counts_And_Open_Cost_Management() => WithFixture(app =>
+    {
+        SignIn(app);
+        Load(app);
+        app.TextOf("Deployments.Cost.Scope").Should().NotBeEmpty("料金の目安が数える範囲を書く");
+        app.Exists("Deployments.Cost.Deleted").Should().BeFalse("このアプリで削除したデプロイが無ければ出さない");
+        app.Invoke("Deployments.Cost.OpenCostManagement");
+        AppSession.WaitUntil(() => Events().Any(e => e.Kind == FixtureEvents.OpenUri && e.Text.Contains("CostManagement", StringComparison.Ordinal)), "Cost Management を開く");
+    });
+
+    [Fact]
+    public void The_Pane_Width_And_Collapse_Should_Survive_A_Restart() => WithFixture(app =>
+    {
+        int GripX(AppSession a) => a.Find("Nav.Grip").BoundingRectangle.X - a.Window.BoundingRectangle.X;
+        var before = GripX(app);
+        // つまみにフォーカスして → を 2 回（10 ずつ）
+        app.Find("Nav.Grip").Focus();
+        AppSession.Press(VirtualKeyShort.RIGHT);
+        AppSession.Press(VirtualKeyShort.RIGHT);
+        AppSession.WaitUntil(() => Math.Abs(GripX(app) - (before + 20)) <= 3, "→ で 10 ずつ広がる");
+        var widened = GripX(app);
+
+        app.CloseAndWait().Should().BeTrue("ジョブが無ければ閉じると終わる");
+        using (var again = AppSession.Launch())
+        {
+            AppSession.WaitUntil(() => Math.Abs(GripX(again) - widened) <= 3, "幅は起動し直しても同じ");
+            // ≡ で畳むと、つまみは出さない。起動し直しても畳んだまま
+            again.FindAnywhere("TogglePaneButton").Patterns.Invoke.Pattern.Invoke();
+            AppSession.WaitUntil(() => !again.Exists("Nav.Grip"), "畳むとつまみを出さない");
+            again.CloseAndWait().Should().BeTrue();
+        }
+        using var third = AppSession.Launch();
+        third.Find("Nav.Target");
+        third.Exists("Nav.Grip").Should().BeFalse("畳んだのは起動し直しても同じ");
+    }, layout: false);
+}

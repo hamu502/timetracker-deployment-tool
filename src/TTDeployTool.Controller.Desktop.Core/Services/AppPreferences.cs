@@ -73,7 +73,22 @@ public interface IAppPreferences
 
     /// <summary>表ごとの列の幅と順序（表の名前ごと。docs/design/desktop/desktop-tables.md の 10.1）。</summary>
     IReadOnlyDictionary<string, IReadOnlyList<TableColumnLayout>> TableLayouts { get; set; }
+
+    /// <summary>左のメニューの幅と、畳んだか（まだ変えていなければ null）。</summary>
+    NavigationPaneLayout? NavigationPane { get; set; }
+
+    /// <summary>このアプリで削除したデプロイ（料金の目安の「削除したデプロイ」。オーナーの依頼、2026-11-16）。</summary>
+    IReadOnlyList<DeletedDeployment> DeletedDeployments { get; set; }
 }
+
+/// <summary>
+/// このアプリで削除したデプロイの、削除した部分（<see cref="Entry"/> は削除した Container App と、DB のデータを消したか）と、削除した時刻。
+/// 料金の目安で、削除した日までの分を数える（パスワードなどの秘密の情報は含まない）。
+/// </summary>
+public sealed record DeletedDeployment(TTDeployTool.Application.Inventory.DeploymentEntry Entry, DateTimeOffset DeletedAt);
+
+/// <summary>左のメニューの幅（広げたときの幅）と、アイコンだけに畳んだか（オーナーの依頼、2026-11-16）。</summary>
+public sealed record NavigationPaneLayout(double Width, bool Collapsed);
 
 /// <summary>保存しない設定（テストと、保存先が無い場合）。</summary>
 public sealed class InMemoryAppPreferences : IAppPreferences
@@ -91,4 +106,8 @@ public sealed class InMemoryAppPreferences : IAppPreferences
     public StartupLaunch? LastStartupLaunch { get; set; }
 
     public IReadOnlyDictionary<string, IReadOnlyList<TableColumnLayout>> TableLayouts { get; set; } = new Dictionary<string, IReadOnlyList<TableColumnLayout>>();
+
+    public NavigationPaneLayout? NavigationPane { get; set; }
+
+    public IReadOnlyList<DeletedDeployment> DeletedDeployments { get; set; } = [];
 }

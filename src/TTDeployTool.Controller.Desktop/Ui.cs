@@ -68,6 +68,12 @@ internal static class Ui
     public static Visibility IfSelected(string selectionText) =>
         selectionText == DeploymentListViewModel.NoSelectionText ? Visibility.Collapsed : Visibility.Visible;
 
+    /// <summary>左のメニューの右の端（つまみの位置。No.94）。</summary>
+    public static Thickness GripMargin(double paneWidth) => new(paneWidth - 3, 0, 0, 0);
+
+    /// <summary>文字があるときだけ出す（削除したデプロイの料金。No.94）。</summary>
+    public static Visibility IfText(string? text) => string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+
     public static string Time(DateTimeOffset? value) => value is { } t ? $"計画の有効期限: {t.ToLocalTime():HH:mm}" : "";
 }
 

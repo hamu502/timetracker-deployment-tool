@@ -64,6 +64,11 @@ public sealed partial class MainWindow : Window
                 deployments.SetSelection([row]);
         };
         PrepareDetailText(DeploymentDetail);
+        // 左のメニューの幅（つまみ）とアカウントのメニュー（No.94。決まりは Core）
+        NavGrip.WidthRequested += width => viewModel.NavigationPane.Resize(width);
+        NavGrip.NudgeRequested += step => viewModel.NavigationPane.Nudge(step);
+        NavGrip.ResetRequested += viewModel.NavigationPane.Reset;
+        AccountButton.ContextFlyout = AccountMenu();
         _deploymentsTable.BindText(DeploymentsText);
         _jobsTable.BindText(JobsText);
         CreateTray();
@@ -218,6 +223,36 @@ public sealed partial class MainWindow : Window
     // 手順の帯の手順を押す（Core が、先の手順へは誤りのある手順で止める。No.91）
     private void OnWizardStepClicked(object sender, RoutedEventArgs e) =>
         _ = ViewModel.Wizard.GoToStepAsync(Enum.Parse<WizardStep>((string)((FrameworkElement)sender).Tag));
+
+    // 左のメニューの標準のボタン（≡）で開く・畳むと、Core の状態に合わせる（起動し直しても残す）
+    private void OnPaneOpenedOrClosed(NavigationView sender, object args)
+    {
+        if (ViewModel != null && sender.IsPaneOpen == ViewModel.NavigationPane.IsCollapsed)
+            ViewModel.NavigationPane.Toggle();
+    }
+
+    // アカウントの欄を押すと、アカウントのメニュー（頭に全文）を出す
+    private void OnAccountClicked(object sender, RoutedEventArgs e) => AccountMenu().ShowAt((FrameworkElement)sender);
+
+    private MenuFlyout AccountMenu()
+    {
+        var menu = new MenuFlyout();
+        FillAccountMenu(menu);
+        menu.Opening += (_, _) => FillAccountMenu(menu);
+        return menu;
+    }
+
+    private void FillAccountMenu(MenuFlyout menu)
+    {
+        menu.Items.Clear();
+        var name = new MenuFlyoutItem { Text = ViewModel.SignIn.AccountDisplay, IsEnabled = false };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(name, "Account.Menu");
+        menu.Items.Add(name);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        MenuItems.AddTo(menu, ViewModel.AccountMenu());
+    }
+
+    private void OnOpenCostManagement(object sender, RoutedEventArgs e) => ViewModel.OpenCostManagement();
 
     // 実行状況の画面の「戻る」: 開いた画面（ジョブの一覧かデプロイの一覧）に戻る
     private void OnBackFromStatus(object sender, RoutedEventArgs e) => Navigate(ViewModel.ReturnPage);

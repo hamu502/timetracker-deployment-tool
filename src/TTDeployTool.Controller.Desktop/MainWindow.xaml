@@ -108,8 +108,10 @@
             </InfoBar>
         </StackPanel>
 
-        <NavigationView Grid.Row="1" x:Name="Nav" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
-                        SelectionChanged="OnNavigationChanged">
+        <!-- 左のメニューの幅と畳むかは、Core の NavigationPaneViewModel が決めて保存する（No.94。Blazor 版の 16.24 と同じ） -->
+        <NavigationView Grid.Row="1" x:Name="Nav" AutomationProperties.AutomationId="Nav" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+                        OpenPaneLength="{x:Bind ViewModel.NavigationPane.Width, Mode=OneWay}" IsPaneOpen="{x:Bind local:Ui.Not(ViewModel.NavigationPane.IsCollapsed), Mode=OneWay}"
+                        PaneOpened="OnPaneOpenedOrClosed" PaneClosed="OnPaneOpenedOrClosed" SelectionChanged="OnNavigationChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem AutomationProperties.AutomationId="Nav.Target" Content="サインイン" Tag="target" Icon="Contact" IsSelected="True" />
                 <NavigationViewItem AutomationProperties.AutomationId="Nav.Deployments" Content="デプロイの一覧" Tag="deployments" Icon="AllApps" IsEnabled="{x:Bind ViewModel.SignIn.IsSignedIn, Mode=OneWay}" />
@@ -119,6 +121,20 @@
                 <NavigationViewItem AutomationProperties.AutomationId="Nav.DryRun" Content="ローカル検証（Dry-run）" Tag="dryrun" Icon="Save" />
 
             </NavigationView.MenuItems>
+            <!-- アカウントの欄（No.94）: 2 行（ユーザー名と @ドメイン）とツールチップ（全文）。押す・右クリックでアカウントのメニュー（項目は Core の AccountMenu） -->
+            <NavigationView.PaneFooter>
+                <Button x:Name="AccountButton" AutomationProperties.AutomationId="Nav.Account" AutomationProperties.Name="{x:Bind ViewModel.SignIn.AccountDisplay, Mode=OneWay}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="4,0" Padding="8,6" Background="Transparent" BorderThickness="0"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.SignIn.AccountDisplay, Mode=OneWay}" Click="OnAccountClicked">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <SymbolIcon Symbol="Contact" VerticalAlignment="Center" />
+                        <StackPanel>
+                            <TextBlock AutomationProperties.AutomationId="Account.Name" Text="{x:Bind ViewModel.SignIn.UserLine, Mode=OneWay}" TextTrimming="CharacterEllipsis" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock AutomationProperties.AutomationId="Account.Domain" Text="{x:Bind ViewModel.SignIn.DomainLine, Mode=OneWay, TargetNullValue='', FallbackValue=''}" TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Button>
+            </NavigationView.PaneFooter>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem AutomationProperties.AutomationId="Nav.AppSettings" Content="設定" Tag="settings" Icon="Setting" />
             </NavigationView.FooterMenuItems>
@@ -485,9 +501,9 @@
                         </Grid>
                         <!-- 料金の目安（No.87。読んだすべてのデプロイの期限までの合計と、今月の見込み。円・USD を切り替える） -->
                         <Border AutomationProperties.AutomationId="Deployments.Cost" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
-                            <Grid ColumnSpacing="24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <Grid ColumnSpacing="24"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="料金の目安（全体）" />
+                                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="料金の目安（今あるデプロイの全体）" />
                                     <TextBlock AutomationProperties.AutomationId="Deployments.CostTotal" Style="{StaticResource SubtitleTextBlockStyle}" Text="{x:Bind ViewModel.Deployments.CostTotalDisplay, Mode=OneWay}" />
                                     <TextBlock Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" Text="{x:Bind ViewModel.Deployments.CostTotalNote, Mode=OneWay, TargetNullValue=''}" />
                                 </StackPanel>
@@ -495,11 +511,23 @@
                                     <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.Deployments.CostThisMonthLabel, Mode=OneWay}" />
                                     <TextBlock AutomationProperties.AutomationId="Deployments.CostThisMonth" Style="{StaticResource SubtitleTextBlockStyle}" Text="{x:Bind ViewModel.Deployments.CostThisMonthText, Mode=OneWay, TargetNullValue='—'}" />
                                 </StackPanel>
-                                <TextBlock Grid.Column="2" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" VerticalAlignment="Center" Text="{x:Bind vmp:DeploymentCostBook.Note}" />
-                                <ComboBox Grid.Column="3" AutomationProperties.AutomationId="Deployments.CostCurrency" VerticalAlignment="Center" ItemsSource="{x:Bind vmp:CostEstimateViewModel.CurrencyOptions}" DisplayMemberPath="Label"
+                                <!-- このアプリで削除したデプロイの、削除した日時までの分（今月。No.94。Blazor 版の 16.25 と同じ） -->
+                                <StackPanel Grid.Column="2" AutomationProperties.AutomationId="Deployments.Cost.Deleted" Visibility="{x:Bind local:Ui.IfText(ViewModel.Deployments.CostDeletedText), Mode=OneWay, FallbackValue=Collapsed}">
+                                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="削除したデプロイ（今月）" />
+                                    <TextBlock AutomationProperties.AutomationId="Deployments.Cost.DeletedTotal" Style="{StaticResource SubtitleTextBlockStyle}" Text="{x:Bind ViewModel.Deployments.CostDeletedText, Mode=OneWay, TargetNullValue=''}" />
+                                    <TextBlock AutomationProperties.AutomationId="Deployments.Cost.DeletedNote" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" MaxWidth="260" Text="{x:Bind ViewModel.Deployments.CostDeletedNote, Mode=OneWay, TargetNullValue=''}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="3" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" VerticalAlignment="Center" Text="{x:Bind vmp:DeploymentCostBook.Note}" />
+                                <ComboBox Grid.Column="4" AutomationProperties.AutomationId="Deployments.CostCurrency" VerticalAlignment="Center" ItemsSource="{x:Bind vmp:CostEstimateViewModel.CurrencyOptions}" DisplayMemberPath="Label"
                                           SelectedItem="{x:Bind ViewModel.Deployments.Costs.Currency, Mode=OneWay}" SelectionChanged="OnDeploymentsCurrencyChanged" />
                             </Grid>
                         </Border>
+                        <!-- 料金の目安が数える範囲と、本当の料金（Cost Management。サインインしたテナント）。No.94 -->
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock AutomationProperties.AutomationId="Deployments.Cost.Scope" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" MaxWidth="700" VerticalAlignment="Center"
+                                       Text="{x:Bind ViewModel.Deployments.CostScopeNote}" />
+                            <HyperlinkButton AutomationProperties.AutomationId="Deployments.Cost.OpenCostManagement" Content="Cost Management を開く" VerticalAlignment="Center" Click="OnOpenCostManagement" />
+                        </StackPanel>
                         <Button AutomationProperties.AutomationId="Deployments.Load" Content="読み込む" Command="{x:Bind ViewModel.Deployments.LoadCommand}" />
                         <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind ViewModel.Deployments.Busy.IsBusy, Mode=OneWay}"><ProgressRing IsActive="{x:Bind ViewModel.Deployments.Busy.IsBusy, Mode=OneWay}" Width="20" Height="20" /><TextBlock AutomationProperties.AutomationId="Deployments.Busy" VerticalAlignment="Center" Text="{x:Bind ViewModel.Deployments.Busy.Text, Mode=OneWay}" /></StackPanel>
                         <InfoBar AutomationProperties.AutomationId="Deployments.Error" AutomationProperties.Name="{x:Bind ViewModel.Deployments.Error, Mode=OneWay}" Severity="Error" IsOpen="True" IsClosable="False" Message="{x:Bind ViewModel.Deployments.Error, Mode=OneWay}"
@@ -996,5 +1024,8 @@
                 </Grid>
             </ScrollViewer>
         </NavigationView>
+        <!-- 左のメニューの幅を変えるつまみ（No.94。畳んでいるときは出さない） -->
+        <local:PaneGrip x:Name="NavGrip" Grid.Row="1" AutomationProperties.AutomationId="Nav.Grip" HorizontalAlignment="Left" Width="6"
+                        Margin="{x:Bind local:Ui.GripMargin(ViewModel.NavigationPane.Width), Mode=OneWay}" Visibility="{x:Bind local:Ui.IfFalse(ViewModel.NavigationPane.IsCollapsed), Mode=OneWay}" />
     </Grid>
 </Window>
