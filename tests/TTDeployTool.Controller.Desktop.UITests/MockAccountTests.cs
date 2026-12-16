@@ -51,30 +51,29 @@ public class MockAccountTests
     [Fact]
     public void The_Pane_Width_And_Collapse_Should_Survive_A_Restart() => WithFixture(app =>
     {
-        // つまみの位置は、左のメニューの項目（サインイン）の左の端から測る（ウィンドウの枠の位置に左右されない）
-        int GripX(AppSession a) => a.Find("Nav.Grip").BoundingRectangle.X - a.Find("Nav.Target").BoundingRectangle.X;
-        app.Find("Nav.Target");
-        var before = GripX(app);
+        // 幅は、左のメニューの項目（サインイン）の幅で測る（つまみは中身の無い部品のため、UI Automation の位置が 0 で返った。CI run 49744135279）
+        int PaneWidth(AppSession a) => a.Find("Nav.Target").BoundingRectangle.Width;
+        var before = PaneWidth(app);
         // つまみにフォーカスして → を 2 回（10 ずつ）
         app.Find("Nav.Grip").Focus();
         AppSession.Press(VirtualKeyShort.RIGHT);
         AppSession.Press(VirtualKeyShort.RIGHT);
         var now = before;
-        AppSession.TryWait(() => Math.Abs((now = GripX(app)) - (before + 20)) <= 3, null);
+        AppSession.TryWait(() => Math.Abs((now = PaneWidth(app)) - (before + 20)) <= 3, null);
         now.Should().BeCloseTo(before + 20, 3, $"→ を 2 回で 20 広がる（前 {before}・後 {now}）");
-        var widened = GripX(app);
+        var widened = PaneWidth(app);
 
         app.CloseAndWait().Should().BeTrue("ジョブが無ければ閉じると終わる");
         using (var again = AppSession.Launch())
         {
-            AppSession.WaitUntil(() => Math.Abs(GripX(again) - widened) <= 3, "幅は起動し直しても同じ");
+            AppSession.WaitUntil(() => Math.Abs(PaneWidth(again) - widened) <= 3, "幅は起動し直しても同じ");
             // ≡ で畳むと、つまみは出さない。起動し直しても畳んだまま
             again.FindAnywhere("TogglePaneButton").Patterns.Invoke.Pattern.Invoke();
-            AppSession.WaitUntil(() => !again.Exists("Nav.Grip"), "畳むとつまみを出さない");
+            AppSession.WaitUntil(() => PaneWidth(again) < 100 && !again.Exists("Nav.Grip"), "畳むとアイコンだけの幅になり、つまみを出さない");
             again.CloseAndWait().Should().BeTrue();
         }
         using var third = AppSession.Launch();
-        third.Find("Nav.Target");
-        third.Exists("Nav.Grip").Should().BeFalse("畳んだのは起動し直しても同じ");
+        AppSession.WaitUntil(() => PaneWidth(third) < 100, "畳んだのは起動し直しても同じ");
+        third.Exists("Nav.Grip").Should().BeFalse();
     }, layout: false);
 }
