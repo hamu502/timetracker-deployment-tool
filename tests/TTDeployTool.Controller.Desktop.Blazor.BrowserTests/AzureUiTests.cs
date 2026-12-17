@@ -67,9 +67,11 @@ public sealed class AzureUiTests
         await page.Id("Target.Location").FillAsync(location);
         await NextAsync(page, "DB");
         await NextAsync(page, "パスワード");
-        // パスワード: 入れないと次へ進めず、誤りを画面の名前で出す
-        await page.ClickIdAsync("Wizard.Next");
-        await Assertions.Expect(page.Id("Panel.Wizard")).ToContainTextAsync("DB のパスワードを 8 文字以上で入力してください。");
+        // パスワード: 入れないと「次へ」が押せず、誤りを画面の名前で出す（Blazor 版は押してから出すのでなく、押せなくして先に出す。
+        // WinUI 3 版から移したときは押す前提のままで、Desktop System Test〔run 50047515133〕で押せずに失敗した）
+        await Assertions.Expect(page.Id("Wizard.Next")).ToBeDisabledAsync();
+        await Assertions.Expect(page.Id("Wizard.Errors")).ToContainTextAsync("DB のパスワードを 8 文字以上で入力してください。");
+        await Assertions.Expect(page.Id("Wizard.Blocked")).ToContainTextAsync("次へ進めません");
         var dbPassword = "Ui" + Guid.NewGuid().ToString("N")[..12] + "!";
         await page.Id("Settings.DbPassword").FillAsync(dbPassword);
         await page.Id("Settings.TrackerPassword").FillAsync("Ui" + Guid.NewGuid().ToString("N")[..12] + "!");
