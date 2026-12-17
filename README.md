@@ -16,7 +16,7 @@ TimeTracker のコンテナイメージの詳細（クイックスタート、�
 - 利用可能期限（`--expires-on`）: デプロイに期限日を記録します（省略すると今日から 32 日後。再デプロイは今の期限を引き継ぎます）。期限を過ぎると、デスクトップアプリが自動で削除します（CLI と MCP サーバーは削除しません）
 - グループ（`--group`）: 用途・利用者ごとにデプロイを分ける名前を、Azure のタグ（`tt-group`）に記録します（任意。再デプロイで省略すると今のグループを引き継ぎます）。デスクトップアプリのデプロイの一覧で、グループで絞り込み・並べ替えし、まとめて変えられます
 - AI アシスタントからの操作: MCP サーバー（`ttdeploytool-mcp`）で、同じ操作を AI アシスタントとの対話で行えます（[MCP サーバーの利用者向けマニュアル](docs/MCP_SERVER.md)）
-- 画面での操作（開発中）: Windows のデスクトップアプリで、同じ操作を画面から行えるようにします（[デスクトップアプリ（開発中）](#デスクトップアプリ開発中)）
+- 画面での操作: Windows のデスクトップアプリで、同じ操作を画面から行えます（[デスクトップアプリ](#デスクトップアプリ)。Microsoft Store での配布は準備中です）
 
 > [!NOTE]
 > DB と Redis も **コンテナ** として Container Apps の中で動かします。Azure Database for PostgreSQL や Azure SQL Database などの PaaS の DB、Azure Cache for Redis は作りません。
@@ -568,9 +568,9 @@ Azure を使わずに、自分の PC の Docker で TimeTracker・DB・Redis を
 
 CLI と同じ機能を、[MCP（Model Context Protocol）](https://modelcontextprotocol.io/)に対応した AI アシスタント（Claude Code、VS Code の GitHub Copilot、Claude Desktop など）から、対話しながら使えます。提供しているのは、利用者の PC で動く stdio 版です（チームで共有する HTTP 版は開発中です）。導入、アシスタントの設定、使い方は [MCP サーバーの利用者向けマニュアル（docs/MCP_SERVER.md）](docs/MCP_SERVER.md) を参照してください。
 
-### デスクトップアプリ（開発中）
+### デスクトップアプリ
 
-CLI や AI アシスタントを使わずに、Windows の画面の操作で同じことを行うアプリを開発しています（Blazor Hybrid: WPF と WebView2。Microsoft Store の限定公開で配布する予定です。WinUI 3 版から切り替えました）。まだ Store では配布していません。評価用には、CI（`ci.yml` の `blazor-prototype-windows` ジョブ）の成果物 `ttdeploytool-blazor-prototype-msix` に、その実行だけの証明書で署名した `.msix` が入ります（導入と確認の手順: [docs/design/desktop/desktop-blazor-hybrid-check.md](docs/design/desktop/desktop-blazor-hybrid-check.md)）。リリースは、GitHub Actions の「Create Release」で版を入れて実行すると、CLI・MCP サーバーと一緒に Store 用のパッケージ（`.msixupload`。x64・arm64）を作ります（[docs/design/desktop/desktop-app-store.md](docs/design/desktop/desktop-app-store.md) の 4）。
+CLI や AI アシスタントを使わずに、Windows の画面の操作で同じことを行えるアプリです（Blazor Hybrid: WPF と WebView2）。Microsoft Store の限定公開で配布する予定で、**Store での配布は準備中**です。v1.0.0 から、リリースに Store 用のパッケージ（`ttdeploytool-desktop-vX.Y.Z.msixupload`。x64・arm64）を添付しています。これは Partner Center に提出するためのもので、そのままでは PC に入れられません。評価用には、CI（`ci.yml` の `blazor-prototype-windows` ジョブ）の成果物 `ttdeploytool-blazor-prototype-msix` に、その実行だけの証明書で署名した `.msix` が入ります（導入と確認の手順: [docs/design/desktop/desktop-blazor-hybrid-check.md](docs/design/desktop/desktop-blazor-hybrid-check.md)）。リリースは、GitHub Actions の「Create Release」で版を入れて実行すると、CLI・MCP サーバーと一緒に Store 用のパッケージ（`.msixupload`。x64・arm64）を作ります（[docs/design/desktop/desktop-app-store.md](docs/design/desktop/desktop-app-store.md) の 4）。
 
 - できること: Azure へのサインイン（Windows のアカウント。`az login` は不要）、サブスクリプションの選択、デプロイ（計画 → 確認 → 実行）、状態の確認、削除（アプリ名の入力で確認）、ローカル検証（Dry-run）の docker-compose.yml と .env の保存
 - 安全策は CLI・MCP サーバーと同じです（実行の前に計画を示す、DB のデータが失われる更新は同意のチェックが必要、実行の直前に計画を作り直して状態が変わっていれば実行しない）
@@ -755,7 +755,7 @@ dotnet publish .\src\TTDeployTool.Controller.Cli\TTDeployTool.Controller.Cli.csp
 - コントローラー層（TTDeployTool.Controller.Mcp）
   - MCP サーバー（`ttdeploytool-mcp`。stdio と HTTP）。ツール・Resources・Prompts と、計画 → 確認 → 実行の流れは [MCP サーバーの利用者向けマニュアル](docs/MCP_SERVER.md) を参照してください（設計は [docs/MCP_TOOL_DESIGN.md](docs/MCP_TOOL_DESIGN.md) と [docs/design/mcp/](docs/design/mcp/README.md)）
 - コントローラー層（TTDeployTool.Controller.Desktop.Core）
-  - デスクトップアプリ（開発中）の画面の状態と操作（ViewModel）。UI のフレームワークに依存しないため、Linux でもテストできる（設計は [docs/design/desktop/desktop-app.md](docs/design/desktop/desktop-app.md)）
+  - デスクトップアプリの画面の状態と操作（ViewModel）。UI のフレームワークに依存しないため、Linux でもテストできる（設計は [docs/design/desktop/desktop-app.md](docs/design/desktop/desktop-app.md)）
 - 共通（TTDeployTool.Common）
   - ロガー（IDeploymentLogger / SimpleLogger）などのユーティリティ
 
