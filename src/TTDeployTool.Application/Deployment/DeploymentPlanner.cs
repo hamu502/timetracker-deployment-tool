@@ -10,14 +10,41 @@ namespace TTDeployTool.Application.Deployment;
 public sealed class DeploymentPlanner
 {
     private readonly IAzureDeploymentGateway _gateway;
+    private readonly TimeProvider _time;
 
-    public DeploymentPlanner(IAzureDeploymentGateway gateway)
+    /// <param name="time">利用可能期限を決める時刻と時刻帯（省略時はシステムの時刻）</param>
+    public DeploymentPlanner(IAzureDeploymentGateway gateway, TimeProvider? time = null)
     {
         _gateway = gateway;
+        _time = time ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    /// 今のデプロイの利用可能期限（3 つの Container App のタグを <see cref="DeploymentExpiry.Combine"/> でまとめたもの。無ければ null）。
+    /// 再デプロイで期限を省略したときに引き継ぐ。
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? CurrentLifecycleTags(IReadOnlyList<ContainerAppInfo> apps, string appName) =>
+        DeploymentExpiry.Combine(new[] { ResourceNaming.TimetrackerApp(appName), ResourceNaming.DbApp(appName), ResourceNaming.RedisApp(appName) }
+                .Select(name => apps.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Tags)
+                .Select(tags => tags?.FirstOrDefault(t => string.Equals(t.Key, DeploymentExpiry.ExpiresAtKey, StringComparison.OrdinalIgnoreCase)).Value)) is { } value
+            ? new Dictionary<string, string> { [DeploymentExpiry.ExpiresAtKey] = value }
+            : null;
+
+    /// <summary>今のデプロイのグループ（TimeTracker・DB・Redis の Container App の順に、最初に見つかったもの。無ければ null）。</summary>
+    public static string? CurrentGroup(IReadOnlyList<ContainerAppInfo> apps, string appName) =>
+        DeploymentGroup.Combine(new[] { ResourceNaming.TimetrackerApp(appName), ResourceNaming.DbApp(appName), ResourceNaming.RedisApp(appName) }
+            .Select(name => DeploymentGroup.Read(apps.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))?.Tags)));
+
+    /// <summary>利用可能期限を決める（今日より前の日付を指定した場合は、その誤りも返す）。</summary>
+    public (ExpiryDecision Decision, string? Error) ResolveExpiry(DeployOptions opts, IReadOnlyList<ContainerAppInfo> existingApps)
+    {
+        var now = _time.GetUtcNow();
+        return (DeploymentExpiry.Resolve(opts.ExpiresOn, CurrentLifecycleTags(existingApps, opts.AppName), now, _time.LocalTimeZone),
+            DeploymentExpiry.PastDateError(opts.ExpiresOn, now, _time.LocalTimeZone));
     }
 
     // 永続化する場合の、DB のストレージの今の状態
-    private sealed record StorageState(string AccountName, bool AccountExists, bool ShareExists, bool EnvironmentStorageExists);
+    private sealed record StorageState(string AccountName, bool AccountExists, bool ShareExists, bool EnvironmentStorageExists, bool AccountManaged);
 
     /// <summary>既存の DB アプリが、DB のデータを置くストレージ（Azure Files）を使っているか（リソースグループや DB アプリが無ければ false）。</summary>
     public static async Task<bool> UsesDbStorageAsync(IAzureDeploymentGateway gateway, DeployOptions opts, CancellationToken cancellationToken = default)
@@ -38,7 +65,7 @@ public sealed class DeploymentPlanner
         var env = await _gateway.GetEnvironmentAsync(opts.Subscription, opts.ResourceGroup, ResourceNaming.Environment(opts.AppName), cancellationToken);
         var persist = opts.PersistDb ?? FindDbApp(existingApps, opts)?.UsesDbStorage == true;
         var storage = persist ? await ReadStorageStateAsync(opts, env != null, cancellationToken) : null;
-        return await CheckPermissionsAsync(opts, existingApps, env != null, storage, cancellationToken);
+        return await CheckPermissionsAsync(opts, existingApps, env, storage, cancellationToken);
     }
 
     /// <summary>
@@ -65,11 +92,12 @@ public sealed class DeploymentPlanner
             operations.Add(new PlannedOperation(PlannedResourceKind.ResourceGroup, opts.ResourceGroup, PlannedAction.Create));
             operations.Add(new PlannedOperation(PlannedResourceKind.Environment, envName, PlannedAction.Create));
             if (persistNew)
-                await AddStorageOperationsAsync(opts, new StorageState(StorageAccountName(opts), false, false, false), operations, blockers, warnings, cancellationToken);
+                await AddStorageOperationsAsync(opts, new StorageState(StorageAccountName(opts), false, false, false, false), operations, blockers, warnings, cancellationToken);
             operations.AddRange(appNames.Select(n => new PlannedOperation(PlannedResourceKind.ContainerApp, n, PlannedAction.Create)));
             var notChecked = ResourceGroupMissing(opts);
             warnings.Add(notChecked.Note!);
-            return new DeploymentPlan(opts.WithPersistDb(persistNew), operations, blockers, warnings, notChecked);
+            var newExpiry = AddExpiryBlocker(opts, [], blockers, warnings);
+            return new DeploymentPlan(opts.WithPersistDb(persistNew), operations, blockers, warnings, notChecked, newExpiry, DeploymentGroup.Resolve(opts.Group, null));
         }
 
         operations.Add(new PlannedOperation(PlannedResourceKind.ResourceGroup, rg.Name, PlannedAction.UseExisting));
@@ -114,14 +142,27 @@ public sealed class DeploymentPlanner
                 PlannedResourceKind.ContainerApp, name, exists ? PlannedAction.Update : PlannedAction.Create, dataLossWarning != null));
         }
 
-        var permissions = await CheckPermissionsAsync(opts.WithPersistDb(persist), existingApps, env != null, storage, cancellationToken);
+        var permissions = await CheckPermissionsAsync(opts.WithPersistDb(persist), existingApps, env, storage, cancellationToken);
         if (permissions.Status == PermissionCheckStatus.Missing)
             blockers.Add($"権限が不足しています: {string.Join(", ", permissions.MissingActions)}。" +
                          "README の「必要な RBAC ロールと権限」を参照し、ロールの割り当てを確認してください。");
         else if (permissions.Status == PermissionCheckStatus.NotChecked)
             warnings.Add($"権限を事前に確認できませんでした: {permissions.Note}");
 
-        return new DeploymentPlan(opts.WithPersistDb(persist), operations, blockers, warnings, permissions);
+        var expiry = AddExpiryBlocker(opts, existingApps, blockers, warnings);
+        return new DeploymentPlan(opts.WithPersistDb(persist), operations, blockers, warnings, permissions, expiry,
+            DeploymentGroup.Resolve(opts.Group, CurrentGroup(existingApps, opts.AppName)));
+    }
+
+    // 今日より前の日付は実行できない。引き継ぐ期限が既に過ぎていれば警告する
+    private ExpiryDecision AddExpiryBlocker(DeployOptions opts, IReadOnlyList<ContainerAppInfo> existingApps, List<string> blockers, List<string> warnings)
+    {
+        var (decision, error) = ResolveExpiry(opts, existingApps);
+        if (error != null)
+            blockers.Add(error);
+        if (decision is { Source: ExpirySource.Inherited, ExpiresAt: { } at } && at <= _time.GetUtcNow())
+            warnings.Add($"今の利用可能期限（{decision.Describe(_time.LocalTimeZone)}）を過ぎています。期限日を指定し直してください。");
+        return decision;
     }
 
     private static ContainerAppInfo? FindDbApp(IReadOnlyList<ContainerAppInfo> apps, DeployOptions opts) =>
@@ -139,7 +180,7 @@ public sealed class DeploymentPlanner
         var envStorageExists = envExists &&
                                await _gateway.EnvironmentStorageExistsAsync(
                                    opts.Subscription, opts.ResourceGroup, ResourceNaming.Environment(opts.AppName), DbPersistence.StorageName, cancellationToken);
-        return new StorageState(accountName, account != null, shareExists, envStorageExists);
+        return new StorageState(accountName, account != null, shareExists, envStorageExists, ManagedTags.IsManaged(account?.Tags, opts.AppName));
     }
 
     // ストレージアカウント → ファイル共有 → Environment のストレージ（キーを登録し直すため、既存なら更新）
@@ -168,7 +209,7 @@ public sealed class DeploymentPlanner
             "（作成する権限が無い場合は最初の手順で失敗し、リソースは作成されません）。");
 
     private async Task<PermissionCheckResult> CheckPermissionsAsync(
-        DeployOptions opts, IReadOnlyList<ContainerAppInfo> existingApps, bool envExists, StorageState? storage, CancellationToken cancellationToken)
+        DeployOptions opts, IReadOnlyList<ContainerAppInfo> existingApps, ManagedEnvironmentInfo? env, StorageState? storage, CancellationToken cancellationToken)
     {
         // 既存のリソースへの操作は、リソースに割り当てられたロールでも許可される。作成するものはリソースグループでの権限が必要
         var requirements = new List<PermissionRequirement>();
@@ -182,20 +223,20 @@ public sealed class DeploymentPlanner
         }
 
         var envName = ResourceNaming.Environment(opts.AppName);
-        var envResource = envExists ? TargetResource.Environment(envName) : null;
+        var envResource = env != null ? TargetResource.Environment(envName) : null;
         requirements.Add(new PermissionRequirement(AzurePermissions.EnvironmentRead, envResource));
         requirements.Add(new PermissionRequirement(AzurePermissions.EnvironmentJoin, envResource));
-        if (!envExists)
-        {
-            requirements.Add(new PermissionRequirement(AzurePermissions.EnvironmentWrite));
-        }
+        // Environment は無ければ作る（利用可能期限のタグは作成の要求に含め、既存のものには書かない）
+        if (env == null)
+            requirements.Add(new PermissionRequirement(AzurePermissions.EnvironmentWrite, envResource));
 
         if (storage != null)
         {
             var account = storage.AccountExists ? TargetResource.StorageAccount(storage.AccountName) : null;
             requirements.Add(new PermissionRequirement(AzurePermissions.StorageAccountRead, account));
-            if (!storage.AccountExists)
-                requirements.Add(new PermissionRequirement(AzurePermissions.StorageAccountWrite));
+            // 作るストレージアカウントと、本ツールで作った既存のものには、利用可能期限のタグを書く
+            if (!storage.AccountExists || storage.AccountManaged)
+                requirements.Add(new PermissionRequirement(AzurePermissions.StorageAccountWrite, account));
             requirements.Add(new PermissionRequirement(AzurePermissions.StorageAccountListKeys, account));
             requirements.Add(new PermissionRequirement(AzurePermissions.FileShareRead, account));
             if (!storage.ShareExists)

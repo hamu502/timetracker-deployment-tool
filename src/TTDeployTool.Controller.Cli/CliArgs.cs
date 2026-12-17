@@ -18,7 +18,7 @@ public sealed class CliArgs
     private static readonly IReadOnlySet<string> DeployValueOptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "--subscription", "--resource-group", "--location", "--app-name", "--db-type", "--db-password", "--db-name",
-        "--tracker-password", "--tt-tag", "--auth-mode",
+        "--tracker-password", "--tt-tag", "--auth-mode", "--expires-on", "--group",
         "--tt-cpu", "--tt-memory", "--db-cpu", "--db-memory", "--redis-cpu", "--redis-memory",
     };
 
@@ -34,7 +34,7 @@ public sealed class CliArgs
 
     private static readonly IReadOnlySet<string> DeleteBoolFlags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "--dry-run", "--verbose", "--include-untagged", "--yes", "--keep-db-data",
+        "--dry-run", "--verbose", "--include-untagged", "--yes", "--keep-db-data", "--delete-resource-group",
     };
 
     private static readonly IReadOnlyDictionary<string, CliCommand> Commands = new Dictionary<string, CliCommand>(StringComparer.OrdinalIgnoreCase)
@@ -53,14 +53,14 @@ public sealed class CliArgs
 
     public const string HelpText = """
         使い方:
-          ttdeploytool-cli [deploy] [オプション]  Timetracker を Azure Container Apps にデプロイ（--dry-run でローカル用のファイルを生成）
+          ttdeploytool-cli [deploy] [オプション]  TimeTracker を Azure Container Apps にデプロイ（--dry-run でローカル用のファイルを生成）
           ttdeploytool-cli delete [オプション]    deploy で作成したリソースを削除
 
         deploy の必須:
           --subscription <ID>         Azure サブスクリプション ID（--dry-run 時は不要）
           --resource-group <名前>     リソースグループ名（存在しなければ作成。--dry-run 時は不要）
           --db-password <値>          DB パスワード
-          --tracker-password <値>     Timetracker アプリパスワード
+          --tracker-password <値>     TimeTracker アプリパスワード
 
         deploy の任意:
           --location <リージョン>     既定: japaneast
@@ -69,22 +69,29 @@ public sealed class CliArgs
           --db-name <名前>            既定: timetracker
           --tt-tag <タグ>             timetracker イメージタグ（既定: postgresql→11.0.1-linux-postgres / sqlserver→11.0.1-linux-mssql）
           --auth-mode <モード>        default | azure-cli | sp-env | device-code | managed-identity（既定: default）
-          --tt-cpu / --tt-memory      Timetracker の vCPU / メモリ(Gi)（既定: 1.5 / 3.0）
+          --tt-cpu / --tt-memory      TimeTracker の vCPU / メモリ(Gi)（既定: 1.5 / 3.0）
           --db-cpu / --db-memory      DB の vCPU / メモリ(Gi)（既定: 1.0 / 2.0）
           --redis-cpu / --redis-memory Redis の vCPU / メモリ(Gi)（既定: 0.5 / 1.0）
           --persist-db [true|false]   DB のデータを Azure Files に置き、DB コンテナの再起動の後も残す（ストレージの料金がかかる）。
                                       省略時は既存の DB アプリの今の状態を引き継ぐ（新規は永続化しない）。やめるには false を指定
+          --expires-on <yyyy-MM-dd|none> 利用可能期限日（期限日の終わり＝この PC の時刻帯の 23:59:59）。none は期限なし。
+                                      省略時は既存のデプロイの今の期限を引き継ぎ、無ければ今日から 32 日後。期限を過ぎると、
+                                      TTDeployTool のデスクトップアプリが自動で削除する（DB のデータも消える。CLI は削除しない）
+          --group <名前>              グループ名（任意。用途・利用者ごとに分ける。Azure のタグ tt-group に記録。64 文字まで）。
+                                      省略時は既存のデプロイの今のグループを引き継ぐ（新規はグループなし）
           --dry-run [true|false]      Azure へ反映せず docker-compose.yml と .env を生成
           --verbose [true|false]      詳細ログを出力
           -h, --help                  このヘルプを表示
 
         delete のオプション:
           --subscription <ID>         Azure サブスクリプション ID（必須）
-          --resource-group <名前>     リソースグループ名（必須。リソースグループ自体は削除しません）
+          --resource-group <名前>     リソースグループ名（必須。--delete-resource-group を付けなければ、リソースグループ自体は削除しません）
           --app-name <名前>           既定: timetracker
           --auth-mode <モード>        deploy と同じ
           --include-untagged [true|false] 管理タグの無いリソースも削除の対象にする
           --keep-db-data [true|false] --persist-db で DB のデータを置いたストレージアカウントを残す（既定では削除する）
+          --delete-resource-group [true|false] 削除した後にリソースグループが空になる場合、リソースグループも削除する
+                                      （ほかのリソースが残る場合は、何も削除せずに終了する。元に戻せません）
           --dry-run [true|false]      削除計画を表示するだけで、削除しない
           --yes [true|false]          確認の入力（アプリ名）を省略する
           --verbose [true|false]      詳細ログを出力

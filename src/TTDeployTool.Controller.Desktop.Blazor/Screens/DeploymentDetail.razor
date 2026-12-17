@@ -1,0 +1,145 @@
+@inherits ViewModelComponent
+@inject IJSRuntime JS
+
+@* デプロイの一覧で 1 行だけ選んだときの詳細（推奨のデザイン: 右の面。期限の残りと「+7 日」「+30 日」、URL・注意・DB とスペック、操作、パスワード） *@
+@* 文字は範囲選択できる。右クリックで「選んだ文字をコピー」「詳細をコピー」のメニュー（オーナーの依頼、2026-11-14） *@
+@* フォーカスを置けるようにし、Shift+F10・メニューキーでもメニューを開く（UX の見直し D、2026-11-16） *@
+<aside class="tt-surface tt-aside tt-select" data-id="Deployments.Detail" tabindex="0" aria-label="選んだデプロイの詳細" @ref="_root" @oncontextmenu="OpenMenuAsync" @oncontextmenu:preventDefault>
+    <div>
+        <div class="tt-subtle">@Row.ResourceGroup · @Row.Subscription</div>
+        <h2>@(Row.Entry.IsResourceGroupOnly ? "（リソースグループだけ）" : Row.AppName) <span class="tt-dot @TableSources.StateTone(Row.State) tt-subtle" style="font-size: 12px; font-weight: 400">@DeploymentStates.Label(Row.State)</span></h2>
+    </div>
+    @if (Row.DaysLeftText is { } left)
+    {
+        @* 利用可能期限の残り（推奨のデザインの、案 B の期限の残りのバー） *@
+        <div data-id="Row.Expiry">
+            <div class="tt-subtle">利用可能期限</div>
+            <div class="tt-bar" style="justify-content: space-between; align-items: baseline; margin: 0">
+                <span class="tt-big @(Row.DaysLeft <= DeploymentListViewModel.SoonDays ? "tt-critical" : null)" data-id="Row.DaysLeft">@left</span>
+                <span class="tt-subtle">@Row.ExpiryText の終わりまで</span>
+            </div>
+            <span class="tt-bar-track tt-full @(Row.DaysLeft <= DeploymentListViewModel.SoonDays ? "tt-soon" : Row.DaysLeft <= 30 ? "tt-mid" : null)" aria-hidden="true"><i style="width: @((Row.ExpiryShare * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></i></span>
+        </div>
+    }
+    else if (!Row.Entry.IsResourceGroupOnly)
+    {
+        <div data-id="Row.Expiry"><span class="tt-subtle">利用可能期限: </span>@Row.ExpiryText</div>
+    }
+    @if (!Row.Entry.IsResourceGroupOnly)
+    {
+        <div class="tt-quick">
+            <CommandButton Id="Row.Extend7" Command="Row.Extend7Command" Text="+7 日" />
+            <CommandButton Id="Row.Extend30" Command="Row.Extend30Command" Text="+30 日" />
+        </div>
+    }
+    @if (Row.Url is { } url)
+    {
+        <button type="button" class="tt-link" data-id="Row.Url" disabled="@(!Row.OpenCommand.CanExecute(null))" @onclick="Row.OpenCommand.ExecuteAsync">@url</button>
+    }
+    <Message Id="Row.GroupWarning" Text="@Row.GroupWarning" Kind="MessageKind.Caution" />
+    <Message Id="Row.ExpiryWarning" Text="@Row.ExpiryWarning" Kind="MessageKind.Caution" />
+    @if (Row.Entry.IsResourceGroupOnly)
+    {
+        <p data-id="Row.StateText">@Row.StateText</p>
+    }
+    else
+    {
+        <dl class="tt-kv">
+            <dt>状態</dt><dd>@Row.StateText</dd>
+            <dt>DB</dt><dd>@Row.DbTypeText、@Row.PersistenceText</dd>
+            <dt>スペック</dt><dd>@Row.SpecText</dd>
+            <dt>グループ</dt><dd>@Row.GroupText</dd>
+            <dt>デプロイ日</dt><dd>@Row.DeployedText</dd>
+        </dl>
+    }
+    <div class="tt-actions">
+        <CommandButton Id="Row.UseAsTarget" Command="Row.UseAsTargetCommand" Text="この対象で新しくデプロイ" Title="このデプロイの対象（サブスクリプション・リソースグループ・アプリ名）を入れて、「新しくデプロイ」を開きます" />
+        <CommandButton Id="Row.Redeploy" Command="Row.RedeployCommand" Text="この設定で新しくデプロイ" Title="この対象の最後のデプロイのジョブの設定（スペック・期限など）を入れて、「新しくデプロイ」を開きます" IconName="redo" />
+        <CommandButton Id="Row.CheckStatus" Command="Row.CheckStatusCommand" Text="@Row.CheckStatusText" IconName="cloud" />
+        <CommandButton Id="Row.ShowPasswords" Command="Row.ShowPasswordsCommand" Text="パスワードを表示" IconName="key" />
+        <CommandButton Id="Row.Delete" Command="Row.DeleteCommand" Text="Azure から削除…" IconName="trash" Css="tt-danger" />
+    </div>
+    @if (Row.HasPasswords)
+    {
+        <div class="tt-bar">
+            <span>DB のパスワード:</span><span class="tt-mono tt-noselect" data-id="Row.DbPassword">@Row.DbPasswordText</span>
+            <CommandButton Id="Row.CopyDbPassword" Command="Row.CopyDbPasswordCommand" Text="コピー" />
+        </div>
+        <div class="tt-bar">
+            <span>TimeTracker のパスワード:</span><span class="tt-mono tt-noselect" data-id="Row.TrackerPassword">@Row.TrackerPasswordText</span>
+            <CommandButton Id="Row.CopyTrackerPassword" Command="Row.CopyTrackerPasswordCommand" Text="コピー" />
+        </div>
+        <CommandButton Id="Row.TogglePasswords" Command="Row.TogglePasswordsCommand" Text="表示する・伏せる" />
+    }
+    <BusyView Id="Row.Busy" State="Row.Busy" />
+    <p data-id="Row.Message">@Row.Message</p>
+    <Message Id="Row.Error" Text="@Row.Error" />
+</aside>
+@if (_menu is { } menu)
+{
+    <div class="tt-overlay" @onclick="CloseMenu" @oncontextmenu="CloseMenu" @oncontextmenu:preventDefault></div>
+    <div class="tt-menu" role="menu" data-id="Detail.Menu" style="left: min(@Px(menu.X), calc(100vw - 300px)); top: min(@Px(menu.Y), calc(100vh - 92px))" @onkeydown="OnMenuKeyDown">
+        <button type="button" role="menuitem" data-id="Detail.CopySelection" disabled="@(menu.Selection.Length == 0 || !Row.CopyDetailCommand.CanExecute(null))"
+                @onclick="() => CopySelectionAsync(menu.Selection)">選んだ文字をコピー</button>
+        <button type="button" role="menuitem" data-id="Detail.CopyAll" disabled="@(!Row.CopyDetailCommand.CanExecute(null))" @onclick="CopyAllAsync">詳細をコピー</button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public DeploymentRowViewModel Row { get; set; } = default!;
+
+    protected override void OnParametersSet() => Watcher.Sync([Row, Row.Busy, Row.OpenCommand]);
+
+    private ElementReference _root;
+    private (double X, double Y, string Selection)? _menu;
+    private string? _focus;
+
+    // 開いたメニューの最初の押せる項目・Esc で閉じた後の詳細に、フォーカスを置く（キーボードで続けて操作できるように）
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus is not { } selector)
+            return;
+        _focus = null;
+        await JsModule.InvokeQuietlyAsync(JsModule.ImportAsync(JS), "focusSelector", selector);
+    }
+
+    // 右クリック: 詳細の中で範囲選択した文字を読んでから、メニューを出す
+    private async Task OpenMenuAsync(MouseEventArgs e)
+    {
+        var selection = "";
+        try
+        {
+            selection = await (await JsModule.ImportAsync(JS)).InvokeAsync<string?>("selectionIn", _root) ?? "";
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        _menu = (e.ClientX, e.ClientY, selection);
+        _focus = "[data-id='Detail.Menu'] [role='menuitem']:not([disabled])";
+    }
+
+    private void CloseMenu() => _menu = null;
+
+    private void OnMenuKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape")
+            return;
+        CloseMenu();
+        _focus = "[data-id='Deployments.Detail']";
+    }
+
+    private Task CopySelectionAsync(string text)
+    {
+        CloseMenu();
+        return Row.CopySelectedTextAsync(text);
+    }
+
+    private Task CopyAllAsync()
+    {
+        CloseMenu();
+        return Row.CopyDetailCommand.ExecuteAsync();
+    }
+
+    private static string Px(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "px";
+}

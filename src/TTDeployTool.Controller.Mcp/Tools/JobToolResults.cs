@@ -19,13 +19,24 @@ public sealed record DeploymentPlanResult(
     ResolvedSettings Resolved,
     ResourceNames ResourceNames,
     bool PersistDb = false,
-    string? StorageAccount = null);
+    string? StorageAccount = null,
+    ExpiryInfo? ExpiresOn = null,
+    GroupInfo? Group = null);
+
+/// <summary>
+/// デプロイで付けるグループ（docs/design/common/deployment-groups.md）。<see cref="Name"/> は付けるグループ名（付けなければ null）、
+/// <see cref="Current"/> は今のデプロイのグループ、<see cref="Display"/> は利用者に示す文（引き継ぐ・変えるの別）。
+/// </summary>
+public sealed record GroupInfo(string? Name, string? Current, string Display);
+
+/// <summary>
+/// 利用可能期限。<see cref="ExpiresAt"/> は UTC の ISO 8601（期限なしは null）、<see cref="Display"/> はサーバーの時刻帯の期限日と決まり方、
+/// <see cref="Source"/> は specified / inherited / default、<see cref="Note"/> は期限での削除の案内（期限なしは null）。
+/// </summary>
+public sealed record ExpiryInfo(string? ExpiresAt, string Display, string Source, string? Note);
 
 /// <summary>Azure を操作する ID（stdio ではサーバーの認証モードの資格情報）。</summary>
 public sealed record IdentityInfo(string AuthMode, string Display);
-
-/// <summary>保存する計画と、計画を作った方式（start_* は計画の方式で実行する。詳細設計 Phase 4b）。</summary>
-public sealed record IdentityPlan<TPlan>(TPlan Plan, string IdentityMode) where TPlan : class;
 
 /// <summary>権限の事前確認。<see cref="Status"/> は ok / missing / not_checked。</summary>
 public sealed record PermissionCheckInfo(string Status, IReadOnlyList<string> Missing, string? Note);
@@ -45,11 +56,12 @@ public sealed record JobStepInfo(int Index, int Total, string Name);
 public sealed record JobLogInfo(string Level, string Message, DateTimeOffset At);
 
 /// <summary>
-/// デプロイのジョブが成功したときの結果。<see cref="Endpoint"/> は Timetracker の URL（取得できなければ null）。
+/// デプロイのジョブが成功したときの結果。<see cref="Endpoint"/> は TimeTracker の URL（取得できなければ null）。
 /// <see cref="StorageAccount"/> は DB のデータを置いたストレージアカウント（永続化しない場合は null）。
 /// </summary>
 public sealed record DeploymentJobResult(
-    string ResourceGroup, string Environment, string Tt, string Db, string Redis, string? Endpoint, string? StorageAccount = null);
+    string ResourceGroup, string Environment, string Tt, string Db, string Redis, string? Endpoint, string? StorageAccount = null,
+    ExpiryInfo? ExpiresOn = null);
 
 public sealed record JobStatusResult(
     string JobId,
@@ -82,7 +94,8 @@ public sealed record DeploymentInfoResult(
     ContainerAppState? Db,
     ContainerAppState? Redis,
     string? Endpoint,
-    PersistenceState? Persistence = null);
+    PersistenceState? Persistence = null,
+    string? Group = null);
 
 /// <summary>
 /// DB のデータの永続化の状態。<see cref="DbPersisted"/> は DB アプリが Azure Files を使っているか、
@@ -115,10 +128,18 @@ public sealed record DeletionPlanResult(
     string? ConfirmationRequired,
     string? Note,
     bool DeletesDbData = false,
-    bool KeepsDbData = false);
+    bool KeepsDbData = false,
+    bool DeletesResourceGroup = false);
 
-/// <summary>削除計画の対象。<see cref="Resource"/> は container_app / environment / storage_account。<see cref="Reason"/> は削除しない理由。</summary>
+/// <summary>
+/// 削除計画の対象。<see cref="Resource"/> は container_app / environment / storage_account / resource_group（delete_resource_group の場合）。
+/// <see cref="Reason"/> は削除しない理由。
+/// </summary>
 public sealed record DeletionTargetInfo(string Name, string Resource, bool Exists, bool Managed, bool WillDelete, string? Reason);
 
-/// <summary>削除のジョブが成功したときの結果。<see cref="AlreadyDeleted"/> は計画の後に既に無かったもの。</summary>
-public sealed record DeletionJobResult(string ResourceGroup, IReadOnlyList<string> Deleted, IReadOnlyList<string> AlreadyDeleted, string KeptResourceGroup);
+/// <summary>
+/// 削除のジョブが成功したときの結果。<see cref="AlreadyDeleted"/> は計画の後に既に無かったもの。
+/// <see cref="KeptResourceGroup"/> は残したリソースグループ（削除した場合は null）。
+/// </summary>
+public sealed record DeletionJobResult(
+    string ResourceGroup, IReadOnlyList<string> Deleted, IReadOnlyList<string> AlreadyDeleted, string? KeptResourceGroup, bool ResourceGroupDeleted = false);

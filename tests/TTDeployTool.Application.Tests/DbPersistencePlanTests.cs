@@ -9,7 +9,7 @@ using Xunit;
 
 namespace TTDeployTool.Application.Tests;
 
-/// <summary>DB のデータの永続化（--persist-db）の計画・権限の事前確認（詳細設計 docs/design/db-persistence.md の 6・7）。</summary>
+/// <summary>DB のデータの永続化（--persist-db）の計画・権限の事前確認（詳細設計 docs/design/common/db-persistence.md の 6・7）。</summary>
 public class DbPersistencePlanTests
 {
     private const string EnvId = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.App/managedEnvironments/demo-env";
@@ -172,6 +172,27 @@ public class DbPersistencePlanTests
             AzurePermissions.StorageAccountRead, AzurePermissions.StorageAccountWrite, AzurePermissions.StorageAccountListKeys,
             AzurePermissions.FileShareRead, AzurePermissions.FileShareWrite);
         plan.Blockers.Should().ContainSingle().Which.Should().Contain(AzurePermissions.StorageAccountWrite);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Should_Require_Writing_The_Expiry_Tag_Only_On_The_Managed_Storage_Account(bool managed, bool required)
+    {
+        // 本ツールで作った既存のストレージアカウントには、利用可能期限のタグを書くため、書き込みの権限が要る
+        ResourceGroup();
+        Environment();
+        ExistingStorage();
+        if (managed)
+            _gateway.Setup(g => g.GetStorageAccountAsync("sub", "rg", Account, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StorageAccountInfo(Account, "japaneast", ManagedTags.For("demo")));
+        _gateway.Setup(g => g.GetPermissionsAsync("sub", "rg", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PermissionSet(["Microsoft.App/*", "Microsoft.Resources/*", "Microsoft.Storage/storageAccounts/read",
+                "Microsoft.Storage/storageAccounts/listkeys/action", "Microsoft.Storage/storageAccounts/fileServices/shares/read"], [])]);
+
+        var plan = await Plan(true);
+
+        plan.PermissionCheck.MissingActions.Contains(AzurePermissions.StorageAccountWrite).Should().Be(required);
     }
 
     [Fact]

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Blazor Hybrid 版の画面を、ブラウザーで本物の入力（マウス・キーボード・ドラッグ・日本語の変換）で確かめるテスト（Playwright。docs/design/desktop/desktop-blazor-hybrid.md の 6、Q4 の A）。
+    ② BrowserHostTests: テスト用のホスト（TTDeployTool.Controller.Desktop.Blazor.TestHost）を起動して、Chromium で操作する（Linux で動く）。
+    UiTests/: WinUI 3 版の UI テスト（CiUiTests・MockUiTests・MockInputTests・MockSystemTests）と同じ内容を、テスト用のホストで確かめる（Linux で動く）。
+    ③ WebView2Tests: WPF のホストのテスト用のビルド（Windows）を起動し、WebView2 に CDP でつなぐ（環境変数 TT_BLAZOR_WPF_EXE があるときだけ。無ければスキップ）
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 画面のアクセシビリティの自動の確かめ（axe-core。UX の見直し D、2026-11-16） -->
+    <PackageReference Include="Deque.AxeCore.Playwright" Version="4.14.0" />
+    <PackageReference Include="FluentAssertions" Version="8.11.0" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.64.1" />
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- ホストは別のプロセスで起動するため、先にビルドするだけ（参照はしない） -->
+    <ProjectReference Include="..\TTDeployTool.Controller.Desktop.Blazor.TestHost\TTDeployTool.Controller.Desktop.Blazor.TestHost.csproj" ReferenceOutputAssembly="false" />
+    <!-- 起動の前に置くモックのデータ（WinUI 3 版の UI テストと同じ形） -->
+    <ProjectReference Include="..\..\src\TTDeployTool.Controller.Desktop.Fixtures\TTDeployTool.Controller.Desktop.Fixtures.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!--
+    デスクトップアプリ（Blazor Hybrid）の WPF のホスト（docs/design/desktop/desktop-blazor-hybrid.md の 3・8・16）。窓・BlazorWebView・通知領域・起動と、
+    Windows との連携（Services: WAM のサインイン・Windows の通知・サインイン時の起動・DPAPI・クリップボード）を持つ。画面は TTDeployTool.Controller.Desktop.Blazor（Razor）、
+    状態と操作は Desktop.Core。Services は WinUI 3 版から移した（オーナーの判断で Blazor Hybrid 版を採用し、WinUI 3 版を消した。2026-12-17、16.28）。
+    テスト用のビルド（/p:UiTestMock=true）だけ、サインインと Azure などを Fixtures のモックにする（Fixtures はこのときだけ参照する）。
+    本物の Azure の UI テスト（Desktop System Test）のビルド（/p:UiTestSignIn=true）だけ、WAM の代わりに Azure CLI のサインインを使う（Services/AzureCliSignInService.cs）。
+    引数 check と報告のファイルで起動すると、Windows との連携を確かめた結果を JSON に書いて終了する（トークンは取らない）。
+    Windows でしかビルドできないため TTDeployTool.sln には入れず、CI の blazor-prototype-windows ジョブでビルドする
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>TTDeployTool.Controller.Desktop.Blazor.Wpf</RootNamespace>
+    <AssemblyName>ttdeploytool-blazor</AssemblyName>
+    <!-- x64 と arm64（Store 用のバンドル。.wapproj が Platform を渡す） -->
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' != 'ARM64'">win-x64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- アプリのアイコン（オーナーの用意したもの、2026-11-14。元の SVG と画像の作り方は docs/design/desktop/icon） -->
+    <ApplicationIcon>Assets\TTDeployTool.ico</ApplicationIcon>
+    <!-- 利用者の PC に .NET のランタイムを求めない -->
+    <SelfContained>true</SelfContained>
+    <!-- 通知（AppNotificationManager）のための Windows App SDK を、アプリと一緒に置く（Windows App SDK のランタイムを PC に求めない） -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!--
+      Windows App SDK を参照すると、WebView2 のパッケージは WinUI 用の参照（CsWinRT の projection）だけにし、BlazorWebView が使う
+      Microsoft.Web.WebView2.Wpf.dll を出力に入れない（Microsoft.Web.WebView2 の build/Common.targets）。WPF 用の参照に戻す（試作の CI で分かった）
+    -->
+    <WebView2EnableCsWinRTProjection>false</WebView2EnableCsWinRTProjection>
+    <!-- 1 つだけ起動するため、App.xaml が生成する Main を使わず、Program.cs の Main で起動する -->
+    <StartupObject>TTDeployTool.Controller.Desktop.Blazor.Wpf.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="DesktopClientId" Value="$(DesktopClientId)" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(UiTestSignIn)' == 'true'">
+    <DefineConstants>$(DefineConstants);UITEST_SIGNIN</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(UiTestMock)' == 'true'">
+    <DefineConstants>$(DefineConstants);UITEST_MOCK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UiTestMock)' == 'true'">
+    <ProjectReference Include="..\TTDeployTool.Controller.Desktop.Fixtures\TTDeployTool.Controller.Desktop.Fixtures.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Identity.Broker" Version="1.7.0" />
+    <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.120" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.12" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WPF の暗黙の using には System.IO が無い（リンクした WinUI のアプリのファイルは使う） -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- .wapproj は、ビルドの出力からパッケージに入れるため、画面の入り口（index.html）を出力にも置く -->
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\TTDeployTool.ico" Link="TrayIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TTDeployTool.Controller.Desktop.Blazor\TTDeployTool.Controller.Desktop.Blazor.csproj" />
+  </ItemGroup>
+</Project>

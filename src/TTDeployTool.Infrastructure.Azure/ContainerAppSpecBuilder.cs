@@ -9,7 +9,7 @@ using TTDeployTool.Domain.Deployment;
 namespace TTDeployTool.Infrastructure.Azure;
 
 /// <summary>
-/// Timetracker / DB / Redis の各 Container App の定義（ContainerAppData）を組み立てる。
+/// TimeTracker / DB / Redis の各 Container App の定義（ContainerAppData）を組み立てる。
 /// Azure への送信は行わないため、単体テストで内容を検証できる。
 /// </summary>
 public static class ContainerAppSpecBuilder
@@ -44,7 +44,8 @@ public static class ContainerAppSpecBuilder
     };
 
     // Container Apps Environment（VNet 設定は必要に応じて追加。例: InfrastructureSubnetId）
-    public static ContainerAppManagedEnvironmentData BuildManagedEnvironment(string location, string appName)
+    public static ContainerAppManagedEnvironmentData BuildManagedEnvironment(
+        string location, string appName, IReadOnlyDictionary<string, string>? lifecycleTags = null)
     {
         var data = new ContainerAppManagedEnvironmentData(location)
         {
@@ -56,17 +57,27 @@ public static class ContainerAppSpecBuilder
         {
             data.Tags[key] = value;
         }
+        foreach (var (key, value) in lifecycleTags ?? new Dictionary<string, string>())
+        {
+            data.Tags[key] = value;
+        }
         return data;
     }
 
     /// <summary>
     /// Container App の定義に管理タグを付ける。更新時は既存のタグを引き継ぐ
     /// （PUT はタグを置き換えるため、送らないと利用者が付けたタグが消える）。
+    /// <paramref name="lifecycleTags"/>（利用可能期限・デプロイした時刻）があれば、それで上書きする。
     /// </summary>
-    public static ContainerAppData WithManagedTags(ContainerAppData data, string appName, IReadOnlyDictionary<string, string>? existingTags)
+    public static ContainerAppData WithManagedTags(
+        ContainerAppData data, string appName, IReadOnlyDictionary<string, string>? existingTags, IReadOnlyDictionary<string, string>? lifecycleTags = null)
     {
         data.Tags.Clear();
         foreach (var (key, value) in ManagedTags.Merge(existingTags, appName))
+        {
+            data.Tags[key] = value;
+        }
+        foreach (var (key, value) in lifecycleTags ?? new Dictionary<string, string>())
         {
             data.Tags[key] = value;
         }
@@ -113,7 +124,7 @@ public static class ContainerAppSpecBuilder
         },
     };
 
-    // DB のデータのディレクトリに Azure Files をマウントする（詳細設計 docs/design/db-persistence.md の 4）
+    // DB のデータのディレクトリに Azure Files をマウントする（詳細設計 docs/design/common/db-persistence.md の 4）
     private static void AddDbStorage(ContainerAppTemplate template, ContainerAppContainer container, string dbType)
     {
         template.Volumes.Add(new ContainerAppVolume
@@ -145,7 +156,7 @@ public static class ContainerAppSpecBuilder
                 {
                     Env("POSTGRES_USER", GetDbUser(opts)),
                     SecretEnv("POSTGRES_PASSWORD", DbPasswordSecretName),
-                    // POSTGRES_DB で DB を事前作成しない（サンプルDB作成が失敗するため。DB は Timetracker のセットアップで作成される）
+                    // POSTGRES_DB で DB を事前作成しない（サンプルDB作成が失敗するため。DB は TimeTracker のセットアップで作成される）
                 },
                 Resources = new AppContainerResources()
                 {
@@ -227,7 +238,7 @@ public static class ContainerAppSpecBuilder
         };
     }
 
-    // 3) Timetracker 用 Container App（External Ingress: Auto）
+    // 3) TimeTracker 用 Container App（External Ingress: Auto）
     public static ContainerAppData BuildTimetrackerApp(
         DeployOptions opts, string location, ResourceIdentifier envId, string dbEndpointHost, string redisEndpointHost)
     {

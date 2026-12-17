@@ -2,7 +2,7 @@
 
 [README に戻る](../README.md)
 
-CLI（`ttdeploytool-cli.exe`）と同じ機能を、AI アシスタント（Claude Code、VS Code の GitHub Copilot、Claude Desktop など）との対話で使えるようにするサーバーです。「Timetracker の検証環境を Azure に作って」のように頼むと、アシスタントがこのサーバーの機能（ツール）を呼び出して、計画の作成 → 利用者の確認 → 実行の順に進めます。
+CLI（`ttdeploytool-cli.exe`）と同じ機能を、AI アシスタント（Claude Code、VS Code の GitHub Copilot、Claude Desktop など）との対話で使えるようにするサーバーです。「TimeTracker の検証環境を Azure に作って」のように頼むと、アシスタントがこのサーバーの機能（ツール）を呼び出して、計画の作成 → 利用者の確認 → 実行の順に進めます。
 
 アシスタントとの接続には、[MCP（Model Context Protocol）](https://modelcontextprotocol.io/)という共通の仕組みを使います。MCP に対応したアシスタントなら、どれからでも使えます。
 
@@ -46,7 +46,7 @@ Azure を使わずに、ローカル用の `docker-compose.yml` を作るだけ�
 | `list_subscriptions` | 使えるサブスクリプションの一覧 | しない |
 | `plan_deployment` → `start_deployment` | デプロイの計画 → 実行（時間がかかるため、ジョブとして裏で進めます） | `start_deployment` だけ |
 | `plan_deletion` → `start_deletion` | 削除の計画 → 実行（ジョブ。削除の規則は CLI の `delete` と同じ） | `start_deletion` だけ |
-| `get_job_status` / `list_jobs` | ジョブの進み具合・ログ・結果（Timetracker の URL など） | しない |
+| `get_job_status` / `list_jobs` | ジョブの進み具合・ログ・結果（TimeTracker の URL など） | しない |
 | `get_deployment_info` | デプロイ済みの環境の状態と URL | しない |
 
 ツールのほかに、次のものも用意しています。対応していないアシスタントでも、ツールだけで同じことができます。
@@ -64,6 +64,10 @@ Azure を使わずに、ローカル用の `docker-compose.yml` を作るだけ�
 
 **DB のデータの永続化**: `plan_deployment` / `validate_deployment` に `persist_db=true` を付けると、DB のデータを Azure Files に置き、DB コンテナの再起動の後も残します（ストレージの料金がかかります。省略時は、既存の DB アプリの今の状態を引き継ぎます）。`plan_deletion` は、既定でそのストレージアカウントも削除の対象にし、`keep_db_data=true` で残せます。違いと注意点は README の [DB のデータの扱いと永続化](../README.md#db-のデータの扱いと永続化--persist-db) を参照してください。
 
+**利用可能期限**: `plan_deployment` / `validate_deployment` の `expires_on` に、期限日（`yyyy-MM-dd`。MCP サーバーが動く PC・サーバーの時刻帯で、その日の 23:59:59 まで）または `none`（期限なし）を指定できます。省略すると、既存のデプロイの今の期限を引き継ぎ、無ければ**今日から 32 日後**にします。計画と結果の `expires_on` に、決まった期限が出ます。期限を過ぎると、TTDeployTool のデスクトップアプリが自動で削除します（DB のデータも消えます。MCP サーバーと CLI は期限での削除をしません）。詳しくは README の `--expires-on` を参照してください。
+
+**グループ**: `plan_deployment` / `validate_deployment` の `group` に、用途・利用者ごとにデプロイを分けるグループ名（64 文字まで）を指定できます。Azure のタグ `tt-group` に記録し、TTDeployTool のデスクトップアプリのデプロイの一覧で絞り込み・並べ替えに使えます。省略すると、既存のデプロイは今のグループを引き継ぎます。計画の結果の `group.display` に、付けるグループ（引き継ぐ・変えるの別）が出ます。`get_deployment_info` の `group` で今のグループを確かめられます。グループを外すのは、デスクトップアプリで行います。
+
 **利用者が気をつけること**:
 - `start_deployment` と `start_deletion` は、アシスタントの設定で**自動承認にしないでください**（実行の前に、計画の内容を確認できるように）
 - パスワードは、ツールの引数ではなく、サーバーの環境変数（`TT_MCP_DB_PASSWORD` / `TT_MCP_TRACKER_PASSWORD`）で渡すことをおすすめします。引数で渡すと、会話の履歴に残ります
@@ -79,7 +83,7 @@ Azure を使わずに、ローカル用の `docker-compose.yml` を作るだけ�
 | `TT_MCP_DEFAULT_SUBSCRIPTION` | なし | サブスクリプションを省略したときに使う ID |
 | `TT_MCP_DEFAULT_RESOURCE_GROUP` | なし | リソースグループを省略したときに使う名前 |
 | `TT_MCP_DB_PASSWORD` | なし | DB のパスワード（設定すると、アシスタントはパスワードを尋ねません） |
-| `TT_MCP_TRACKER_PASSWORD` | なし | Timetracker のパスワード（同上） |
+| `TT_MCP_TRACKER_PASSWORD` | なし | TimeTracker のパスワード（同上） |
 | `TT_MCP_OUTPUT_ROOT` | なし | 設定すると、`generate_compose` でファイルを書く場所を、このフォルダーの下に限ります（絶対パス） |
 | `TT_MCP_VERBOSE` | `false` | `true` で詳しいログを出します（ログは標準エラー出力に出ます） |
 
@@ -120,8 +124,8 @@ claude mcp add ttdeploytool `
 ```json
 {
   "inputs": [
-    { "type": "promptString", "id": "db-password", "description": "Timetracker の DB パスワード", "password": true },
-    { "type": "promptString", "id": "tracker-password", "description": "Timetracker のパスワード", "password": true }
+    { "type": "promptString", "id": "db-password", "description": "TimeTracker の DB パスワード", "password": true },
+    { "type": "promptString", "id": "tracker-password", "description": "TimeTracker のパスワード", "password": true }
   ],
   "servers": {
     "ttdeploytool": {
@@ -162,10 +166,12 @@ claude mcp add ttdeploytool `
 
 | 頼み方の例 | 進み方 |
 |---|---|
-| 「Timetracker の検証環境を、Azure の rg-tt-demo に PostgreSQL で作ってください」 | 設定の確認と検証 → `plan_deployment` の結果（作るリソース・警告）が示されるので、確認して実行を指示します → 数分後に Timetracker の URL が返ります |
+| 「TimeTracker の検証環境を、Azure の rg-tt-demo に PostgreSQL で作ってください」 | 設定の確認と検証 → `plan_deployment` の結果（作るリソース・警告）が示されるので、確認して実行を指示します → 数分後に TimeTracker の URL が返ります |
 | 「DB のデータを残したいので、永続化してデプロイしてください」 | `persist_db=true` で計画します。ストレージの料金と、削除での扱いが案内されます |
+| 「研修用のグループでデプロイしてください」 | `group="研修"` で計画します。計画の結果に「グループ: 研修」が出ます |
+| 「来月末まで使うので、期限を 2026-11-30 にしてデプロイしてください」 | `expires_on="2026-11-30"` で計画します。期限を過ぎるとデスクトップアプリが自動で削除することが案内されます |
 | 「ローカルの Docker で試したいので、C:\work\timetracker に compose ファイルを作ってください」 | `generate_compose` で `docker-compose.yml` と `.env` を作ります（Azure は使いません） |
-| 「rg-tt-demo の Timetracker を削除してください」 | `plan_deletion` の結果（削除するもの・残すもの）が示されるので、確認してアプリ名を入力します |
+| 「rg-tt-demo の TimeTracker を削除してください」 | `plan_deletion` の結果（削除するもの・残すもの）が示されるので、確認してアプリ名を入力します |
 
 計画とジョブは、サーバーのプロセスの中にだけ保存されます。アシスタントを再起動すると消えますが、Azure の状態は `get_deployment_info` でいつでも確かめられます。
 
@@ -234,7 +240,7 @@ claude mcp add ttdeploytool `
 ### 導入
 
 > [!NOTE]
-> Azure と Entra ID で、配置・アプリ登録・ツール（`server` 方式と `user` 方式のデプロイと削除）を確認しました。Claude Code からのサインインと接続も確認しました。VS Code からのサインインは、まだ確認していません。確認の結果は [Phase 4c の詳細設計](design/mcp-phase4c.md)の「確認結果」にまとめています。
+> Azure と Entra ID で、配置・アプリ登録・ツール（`server` 方式と `user` 方式のデプロイと削除）を確認しました。Claude Code からのサインインと接続も確認しました。VS Code からのサインインは、まだ確認していません。確認の結果は [Phase 4c の詳細設計](design/mcp/mcp-phase4c.md)の「確認結果」にまとめています。
 
 1. **サーバーを置く**（管理者）: [PowerShell 7](https://learn.microsoft.com/ja-jp/powershell/scripting/install/install-powershell-on-windows) と Azure CLI で、次を実行します。MCP サーバーを置くリソースグループ、マネージド ID、Entra ID のアプリ登録（サーバー用とクライアント用）、Container Apps の環境と Container App を作ります。`server` 方式なら、許可するリソースグループに、マネージド ID の Contributor を割り当てます
    ```powershell
@@ -250,4 +256,4 @@ claude mcp add ttdeploytool `
    ```
    追加した後、Claude Code で `/mcp` を開いてサインインします。VS Code の設定例は、詳細設計を参照してください
 
-詳しい設計は、[HTTP 版の詳細設計（Phase 4a）](design/mcp-phase4a.md)、[`user` 方式の詳細設計（Phase 4b）](design/mcp-phase4b.md)、[配置とアプリ登録の詳細設計（Phase 4c）](design/mcp-phase4c.md)と、[MCP ツール設計書](MCP_TOOL_DESIGN.md)の「3.3 MCP サーバーの実行形態」「4.10 秘密情報（パスワード）の扱い」「4.11 HTTP 公開時の Azure 資格情報」を参照してください。
+詳しい設計は、[HTTP 版の詳細設計（Phase 4a）](design/mcp/mcp-phase4a.md)、[`user` 方式の詳細設計（Phase 4b）](design/mcp/mcp-phase4b.md)、[配置とアプリ登録の詳細設計（Phase 4c）](design/mcp/mcp-phase4c.md)と、[MCP ツール設計書](MCP_TOOL_DESIGN.md)の「3.3 MCP サーバーの実行形態」「4.10 秘密情報（パスワード）の扱い」「4.11 HTTP 公開時の Azure 資格情報」を参照してください。
