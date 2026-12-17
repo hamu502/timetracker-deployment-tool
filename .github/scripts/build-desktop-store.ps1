@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   release.yml の desktop ジョブと、CI（ci.yml の blazor-prototype-windows）が同じ作り方で使う。
-  1. マニフェストの版をタグの X.Y.Z.0 に、ID を Partner Center の値にする（set-msix-identity.ps1。Name を渡さなければ TTDeployTool）
+  1. マニフェストの版をタグの X.Y.Z.0 に、ID を Partner Center の値にする（set-msix-identity.ps1。渡さなければマニフェストの TTDeployTool / CN=TTDeployTool のまま）
   2. .wapproj（Windows Application Packaging Project）で、x64 と arm64 のバンドルの .msixupload を作る
   3. .msixupload の中のマニフェストを確かめる（check-msix.ps1）
   マニフェストは書き換えたままにする（CI では、後の手順のために呼び出し側で戻す）。
@@ -25,9 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $manifest = "src/TTDeployTool.Controller.Desktop.Blazor.Package/Package.appxmanifest"
-# 試作の ID（TTDeployTool.BlazorPrototype。CI で WinUI 3 版と並べて入れるための名前）のまま出さない
-$identityName = if ($Name) { $Name } else { "TTDeployTool" }
-& "$PSScriptRoot/set-msix-identity.ps1" -Manifest $manifest -Tag $Tag -Name $identityName -Publisher $Publisher -PublisherDisplayName $PublisherDisplayName
+& "$PSScriptRoot/set-msix-identity.ps1" -Manifest $manifest -Tag $Tag -Name $Name -Publisher $Publisher -PublisherDisplayName $PublisherDisplayName
 
 $out = [IO.Path]::GetFullPath($OutputDir) + [IO.Path]::DirectorySeparatorChar
 # .wapproj は参照のライブラリにも RID で問い合わせるため、両方のアーキテクチャの RID で復元する（無いと NETSDK1047。src/Directory.Build.props の DesktopStoreBuild）

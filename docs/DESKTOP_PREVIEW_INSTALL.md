@@ -1,5 +1,8 @@
 # TTDeployTool デスクトップアプリ（評価版）の導入の手順
 
+> [!IMPORTANT]
+> **廃止（2026-12-17）**: デスクトップアプリは Blazor Hybrid 版を採用し、WinUI 3 版と、その評価版を作るワークフロー（Desktop Preview。`.github/workflows/desktop-preview.yml`）を消しました。この文書は記録として残しています。今の評価用の MSIX と導入の手順は [desktop-blazor-hybrid-check.md](design/desktop/desktop-blazor-hybrid-check.md)（[desktop-blazor-hybrid.md の 16.28](design/desktop/desktop-blazor-hybrid.md)）を参照してください。
+
 Microsoft Store を通さずに配布する評価版です。開発者が自分で作った（自己署名の）証明書で署名しているため、**最初に証明書を信頼してから**アプリを導入します。
 
 ## 受け取るもの

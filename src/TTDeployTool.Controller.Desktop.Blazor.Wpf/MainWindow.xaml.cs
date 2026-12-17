@@ -82,7 +82,12 @@ public partial class MainWindow : Window
     {
         // テスト（Playwright の WebView2Tests）だけ: 環境変数 TT_BLAZOR_CDP_PORT があれば、WebView2 を CDP のポートと別のユーザーデータのフォルダーで作る
         // （Microsoft Learn「ASP.NET Core Blazor Hybrid」の Web View configuration: BlazorWebViewInitializing）
+#if UITEST_MOCK || UITEST_SIGNIN
         var port = Environment.GetEnvironmentVariable("TT_BLAZOR_CDP_PORT");
+#else
+        // リリースのビルドでは、環境変数で CDP（リモートデバッグ）のポートを開けないようにする（テスト用のビルドだけ。2026-12-17）
+        string? port = null;
+#endif
         view.BlazorWebViewInitializing += (_, e) =>
         {
             e.EnvironmentOptions = new CoreWebView2EnvironmentOptions(port is { Length: > 0 } ? $"{BrowserArguments} --remote-debugging-port={port}" : BrowserArguments);

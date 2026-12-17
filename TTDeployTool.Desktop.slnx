@@ -1,4 +1,7 @@
-<!-- デスクトップアプリ（WinUI 3。Windows でしかビルドできない）と、それが使うプロジェクト。TTDeployTool.sln とは分ける（詳細設計 3.2） -->
+<!--
+  デスクトップアプリ（Blazor Hybrid の WPF のホストと MSIX のパッケージ。Windows でしかビルドできない）と、それが使うプロジェクト・テスト。
+  TTDeployTool.sln とは分ける（WinUI 3 版から Blazor Hybrid 版に切り替えた。docs/design/desktop/desktop-blazor-hybrid.md の 16.28）
+-->
 <Solution>
   <Configurations>
     <Platform Name="x64" />
@@ -11,8 +14,13 @@
     <Project Path="src/TTDeployTool.Application/TTDeployTool.Application.csproj" />
     <Project Path="src/TTDeployTool.Controller.Desktop.Core/TTDeployTool.Controller.Desktop.Core.csproj" />
     <Project Path="src/TTDeployTool.Controller.Desktop.Fixtures/TTDeployTool.Controller.Desktop.Fixtures.csproj" />
-    <!-- C# のプロジェクトは既定でソリューションのどのプラットフォームでも Any CPU を使うため、このプロジェクト（x64 / ARM64 だけ）は明示する -->
-    <Project Path="src/TTDeployTool.Controller.Desktop/TTDeployTool.Controller.Desktop.csproj">
+    <Project Path="src/TTDeployTool.Controller.Desktop.Blazor/TTDeployTool.Controller.Desktop.Blazor.csproj" />
+    <!-- C# のプロジェクトは既定でソリューションのどのプラットフォームでも Any CPU を使うため、x64 / ARM64 だけのプロジェクトは明示する -->
+    <Project Path="src/TTDeployTool.Controller.Desktop.Blazor.Wpf/TTDeployTool.Controller.Desktop.Blazor.Wpf.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+      <Platform Solution="*|ARM64" Project="ARM64" />
+    </Project>
+    <Project Path="src/TTDeployTool.Controller.Desktop.Blazor.Package/TTDeployTool.Controller.Desktop.Blazor.Package.wapproj">
       <Platform Solution="*|x64" Project="x64" />
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Deploy />
@@ -20,6 +28,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/TTDeployTool.Controller.Desktop.Core.Tests/TTDeployTool.Controller.Desktop.Core.Tests.csproj" />
-    <Project Path="tests/TTDeployTool.Controller.Desktop.UITests/TTDeployTool.Controller.Desktop.UITests.csproj" />
+    <Project Path="tests/TTDeployTool.Controller.Desktop.Blazor.Tests/TTDeployTool.Controller.Desktop.Blazor.Tests.csproj" />
+    <Project Path="tests/TTDeployTool.Controller.Desktop.Blazor.TestHost/TTDeployTool.Controller.Desktop.Blazor.TestHost.csproj" />
+    <Project Path="tests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests.csproj" />
   </Folder>
 </Solution>

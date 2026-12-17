@@ -7,7 +7,7 @@ using TTDeployTool.Controller.Desktop.Fixtures;
 namespace TTDeployTool.Controller.Desktop.Blazor.BrowserTests.UiTests;
 
 /// <summary>
-/// WinUI 3 版の UI テスト（tests/TTDeployTool.Controller.Desktop.UITests）の操作を、Blazor の画面（テスト用のホスト）で同じように行う部品
+/// UI テストの操作の部品（WinUI 3 版の UI テスト〔FlaUI。Blazor Hybrid 版の採用で消した〕から移した。テスト用のホストと、WebView2 につないだ WPF のホストで使う）
 /// （AppSession・MockUiTests の SignIn・Load・Delete・WithFixture に当たる。名前〔data-id〕は WinUI の AutomationId と同じ）。
 /// </summary>
 internal static class Ui

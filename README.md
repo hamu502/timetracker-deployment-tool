@@ -570,7 +570,7 @@ CLI と同じ機能を、[MCP（Model Context Protocol）](https://modelcontextp
 
 ### デスクトップアプリ（開発中）
 
-CLI や AI アシスタントを使わずに、Windows の画面の操作で同じことを行うアプリを開発しています（WinUI 3。Microsoft Store の限定公開で配布する予定です）。まだ Store では配布していません。評価者には、自己署名の証明書で署名した評価版（`.msix`）を渡せます（作り方: [docs/design/desktop/desktop-preview.md](docs/design/desktop/desktop-preview.md)、評価者の導入の手順: [docs/DESKTOP_PREVIEW_INSTALL.md](docs/DESKTOP_PREVIEW_INSTALL.md)）。
+CLI や AI アシスタントを使わずに、Windows の画面の操作で同じことを行うアプリを開発しています（Blazor Hybrid: WPF と WebView2。Microsoft Store の限定公開で配布する予定です。WinUI 3 版から切り替えました）。まだ Store では配布していません。評価用には、CI（`ci.yml` の `blazor-prototype-windows` ジョブ）の成果物 `ttdeploytool-blazor-prototype-msix` に、その実行だけの証明書で署名した `.msix` が入ります（導入と確認の手順: [docs/design/desktop/desktop-blazor-hybrid-check.md](docs/design/desktop/desktop-blazor-hybrid-check.md)）。リリースは、GitHub Actions の「Create Release」で版を入れて実行すると、CLI・MCP サーバーと一緒に Store 用のパッケージ（`.msixupload`。x64・arm64）を作ります（[docs/design/desktop/desktop-app-store.md](docs/design/desktop/desktop-app-store.md) の 4）。
 
 - できること: Azure へのサインイン（Windows のアカウント。`az login` は不要）、サブスクリプションの選択、デプロイ（計画 → 確認 → 実行）、状態の確認、削除（アプリ名の入力で確認）、ローカル検証（Dry-run）の docker-compose.yml と .env の保存
 - 安全策は CLI・MCP サーバーと同じです（実行の前に計画を示す、DB のデータが失われる更新は同意のチェックが必要、実行の直前に計画を作り直して状態が変わっていれば実行しない）
@@ -587,7 +587,7 @@ CLI や AI アシスタントを使わずに、Windows の画面の操作で同�
 - パスワードは、上の予定を残す場合を除いて保存しません（アプリを終了すると消えます）
 - アプリのデータ（設定・予定・終わったジョブの記録・診断用のログ）は、`%LOCALAPPDATA%\Packages\TTDeployTool_<発行元のハッシュ>\LocalState` に置きます（アンインストールで消えます。中身と開き方は [Windows での確認手順](docs/design/desktop/desktop-app-check.md) の 2.4）
 - 対象: Windows 10（1809 以降）、Windows 11（x64 / arm64）
-- 設計: [docs/design/desktop/desktop-app.md](docs/design/desktop/desktop-app.md)、構造の図: [docs/design/desktop/README.md](docs/design/desktop/README.md)、Windows での確認の手順: [docs/design/desktop/desktop-app-check.md](docs/design/desktop/desktop-app-check.md)、Store への提出の手順: [docs/design/desktop/desktop-app-store.md](docs/design/desktop/desktop-app-store.md)、評価版の配布: [docs/design/desktop/desktop-preview.md](docs/design/desktop/desktop-preview.md)、プライバシー ポリシー（案）: [docs/PRIVACY.md](docs/PRIVACY.md)
+- 設計: [docs/design/desktop/desktop-app.md](docs/design/desktop/desktop-app.md)（画面と Windows の部分は [docs/design/desktop/desktop-blazor-hybrid.md](docs/design/desktop/desktop-blazor-hybrid.md)）、構造の図: [docs/design/desktop/README.md](docs/design/desktop/README.md)、実機での確認の手順: [docs/design/desktop/desktop-blazor-hybrid-check.md](docs/design/desktop/desktop-blazor-hybrid-check.md)、Store への提出の手順: [docs/design/desktop/desktop-app-store.md](docs/design/desktop/desktop-app-store.md)、プライバシー ポリシー（案）: [docs/PRIVACY.md](docs/PRIVACY.md)
 
 ### コマンドパラメータの説明一覧
 `deploy`（サブコマンドを省略した場合も `deploy`）のオプションです。`delete` のオプションは[リソースの削除（delete）](#リソースの削除delete)を参照してください。
@@ -729,7 +729,7 @@ dotnet publish .\src\TTDeployTool.Controller.Cli\TTDeployTool.Controller.Cli.csp
 - 配布する成果物は、CLI プロジェクト（と MCP サーバーのプロジェクト）を publish して作る[単一ファイルの EXE](https://learn.microsoft.com/ja-jp/dotnet/core/deploying/single-file/overview) だけです
 - TTDeployTool.Domain / TTDeployTool.Application / TTDeployTool.Infrastructure.Azure / TTDeployTool.Common はクラスライブラリ（実行ファイルを作らない）で、単一ファイルの publish の対象ではありません。ライブラリとして配布する必要が出た場合は、`dotnet pack` で NuGet パッケージにすることなどを検討してください
 - ほかの OS 向けには、`-r` を `linux-x64` や `osx-arm64` などに変えて publish します
-- デスクトップアプリ（WinUI 3）は Windows でしかビルドできないため、`TTDeployTool.sln` には入れず、`TTDeployTool.Desktop.slnx` を Visual Studio で開いてビルドします。Store 用のパッケージ（`.msixupload`）は、CI の `desktop` ジョブと同じく `msbuild src\TTDeployTool.Controller.Desktop\TTDeployTool.Controller.Desktop.csproj /restore /p:Configuration=Release /p:Platform=x64 /p:AppxBundlePlatforms="x64|arm64" /p:AppxBundle=Always /p:UapAppxPackageBuildMode=StoreUpload /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true` で作ります。画面の状態と操作（`TTDeployTool.Controller.Desktop.Core`）とそのテストは `TTDeployTool.sln` に入っていて、Linux でもビルド・テストできます
+- デスクトップアプリ（Blazor Hybrid の WPF のホスト）は Windows でしかビルドできないため、`TTDeployTool.sln` には入れず、`TTDeployTool.Desktop.slnx` を Visual Studio で開いてビルドします。Store 用のパッケージ（`.msixupload`。x64・arm64）は、リリースと同じく `./.github/scripts/build-desktop-store.ps1 -Tag v1.0.0 -OutputDir AppPackages`（PowerShell 7）で作ります。画面の状態と操作（`TTDeployTool.Controller.Desktop.Core`）・画面（`TTDeployTool.Controller.Desktop.Blazor`）とそのテストは Linux でもビルド・テストできます
 
 ### テスト
 - 単体テスト: `dotnet test TTDeployTool.sln`（Azure には接続しません）

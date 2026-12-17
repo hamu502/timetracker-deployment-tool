@@ -1,8 +1,11 @@
 # デスクトップアプリの評価版の配布（自己署名の MSIX）
 
+> [!IMPORTANT]
+> **廃止（2026-12-17）**: デスクトップアプリは Blazor Hybrid 版を採用し、WinUI 3 版と、その評価版を作るワークフロー（Desktop Preview。`.github/workflows/desktop-preview.yml`）を消しました。この文書は記録として残しています。今の評価用の MSIX と導入の手順は [desktop-blazor-hybrid-check.md](desktop-blazor-hybrid-check.md)（[desktop-blazor-hybrid.md の 16.28](desktop-blazor-hybrid.md)）を参照してください。
+
 Microsoft Store に提出する前に、少数の**評価者**にデスクトップアプリを試してもらうため、自己署名の証明書で署名した MSIX を作って渡す手順の設計です（REVIEW_ISSUES No.65。Store 以外の配布の検討は [`desktop-app.md`](desktop-app.md) の 8.3）。
 
-- ワークフロー: [`.github/workflows/desktop-preview.yml`](../../../.github/workflows/desktop-preview.yml)（手動で実行。手動の実行は既定のブランチにあるワークフローしか使えないため、作業ブランチでは、最後のコミットのメッセージに `[preview]` を入れて push すると作る。Azure は使わない）
+- ワークフロー: `.github/workflows/desktop-preview.yml`（2026-12-17 に消した）（手動で実行。手動の実行は既定のブランチにあるワークフローしか使えないため、作業ブランチでは、最後のコミットのメッセージに `[preview]` を入れて push すると作る。Azure は使わない）
 - 評価者の手順書: [`docs/DESKTOP_PREVIEW_INSTALL.md`](../../DESKTOP_PREVIEW_INSTALL.md)（成果物にも `INSTALL.md` として入る）
 - 一次情報の確認日: 2026-10-26（出典は 6）
 

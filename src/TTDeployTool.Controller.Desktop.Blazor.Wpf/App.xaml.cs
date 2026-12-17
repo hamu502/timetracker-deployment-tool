@@ -137,9 +137,17 @@ public partial class App : System.Windows.Application
         return Fixtures.FixtureApp.CreateViewModel(HostSettings.DataDirectory, dialogs, new ClipboardService(), TimeProvider.System,
             loggers: log, secrets: new DpapiSecretProtector());
 #else
+#if UITEST_SIGNIN
+        // 本物の Azure の UI テスト（Desktop System Test）のビルドだけ、WAM の代わりに Azure CLI のサインインを使う（Store に出すパッケージには入らない）
+        appLogger.LogWarning("UI テスト用のビルドのため、Azure CLI のサインインを使います");
+        _ = hwnd;
+        ISignInService signIn = new AzureCliSignInService();
+#else
         _ = appLogger;
+        ISignInService signIn = new WamSignInService(hwnd, HostSettings.ClientId, HostSettings.DataDirectory);
+#endif
         return new MainViewModel(
-            new WamSignInService(hwnd, HostSettings.ClientId, HostSettings.DataDirectory),
+            signIn,
             new AzureClients(),
             dialogs,
             new SystemLauncher(),

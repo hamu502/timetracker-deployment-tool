@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  デスクトップアプリの MSIX のマニフェスト（docs/design/desktop/desktop-blazor-hybrid.md の 8・16.27）。表示の名前は TTDeployTool（オーナーの依頼、2026-12-17:
-  「Blazor Hybrid の試作」の表記を消す）。Identity の Name は、CI と評価用のビルドでは試作の名前（TTDeployTool.BlazorPrototype。CI の同じランナーに WinUI 3 版
-  〔TTDeployTool〕も入れて比べるため）のままにし、リリース（release.yml）では TTDeployTool か Partner Center で予約した名前にする（build-desktop-store.ps1）。
+  デスクトップアプリの MSIX のマニフェスト（docs/design/desktop/desktop-blazor-hybrid.md の 8・16.27・16.28）。名前は TTDeployTool（オーナーの依頼、2026-12-17:
+  「Blazor Hybrid の試作」の表記を消し、WinUI 3 版を消したため ID も TTDeployTool にした）。リリース（release.yml）では、Partner Center で予約した ID にする
+  （リポジトリの変数。build-desktop-store.ps1）。
   通知の起動（toastNotificationActivation・comServer）とサインイン時の起動（startupTask）は、本番のアプリと同じ登録（CLSID は試作のために作ったもの）。
   .wapproj では、アプリの実行ファイルはプロジェクトの名前のフォルダーの下に入る
 -->
@@ -15,7 +15,7 @@
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   IgnorableNamespaces="uap rescap com desktop uap5">
 
-  <Identity Name="TTDeployTool.BlazorPrototype" Publisher="CN=TTDeployTool" Version="0.1.0.0" />
+  <Identity Name="TTDeployTool" Publisher="CN=TTDeployTool" Version="0.1.0.0" />
 
   <Properties>
     <DisplayName>TTDeployTool</DisplayName>

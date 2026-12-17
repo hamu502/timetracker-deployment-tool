@@ -1,7 +1,8 @@
 name: Desktop System Test
 
-# デスクトップアプリの UI テストを、本物の Azure に対して実行する（docs/design/desktop/desktop-ui-tests.md の 7）。
-# アプリはテスト用のビルド（/p:UiTestSignIn=true）で、WAM の対話の代わりに Azure CLI のサインイン（下の azure/login の OIDC）を使う。
+# デスクトップアプリ（Blazor Hybrid の WPF のホスト）の UI テストを、本物の Azure に対して実行する（docs/design/desktop/desktop-ui-tests.md の 7、
+# desktop-blazor-hybrid.md の 16.28。WinUI 3 版から移した）。アプリは UI テスト用のビルド（/p:UiTestSignIn=true）で、WAM の対話の代わりに
+# Azure CLI のサインイン（下の azure/login の OIDC）を使う。テスト（AzureUiTests）はアプリを起動し、WebView2 に CDP でつないで操作する（Playwright）。
 # 20〜30 分かかり料金が発生するため、PR ごとには実行せず、手動で実行する。OIDC の準備は System Test（docs/SYSTEM_TESTS.md）と同じ
 on:
   workflow_dispatch:
@@ -48,40 +49,14 @@ jobs:
         tenant-id: ${{ vars.AZURE_TENANT_ID }}
         subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-    # CI の desktop-ui ジョブと同じく、一時的な自己署名の証明書で署名して導入する（証明書はこのジョブの中だけで使う）
-    - name: Create a temporary signing certificate
-      id: cert
+    # WPF のホストの UI テスト用のビルド（WAM の代わりに Azure CLI のサインイン。MSIX にせず、テストが起動して WebView2 に CDP でつなぐ）
+    - name: Build the WPF host for the UI test (Azure CLI sign-in)
       shell: pwsh
       run: |
-        $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=TTDeployTool" -KeyUsage DigitalSignature `
-          -FriendlyName "TTDeployTool UI test" -CertStoreLocation "Cert:\CurrentUser\My" `
-          -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-        $cer = Join-Path $env:RUNNER_TEMP "uitest.cer"
-        Export-Certificate -Cert $cert -FilePath $cer | Out-Null
-        Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\TrustedPeople" | Out-Null
-        "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
-
-    - name: Build and sign MSIX for the UI test (x64, Azure CLI sign-in)
-      run: >
-        msbuild src/TTDeployTool.Controller.Desktop/TTDeployTool.Controller.Desktop.csproj /restore
-        /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly
-        /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:UiTestSignIn=true
-        /p:PackageCertificateThumbprint=${{ steps.cert.outputs.thumbprint }}
-        /p:AppxPackageDir=${{ github.workspace }}\UiPackages\
-
-    - name: Install MSIX
-      shell: pwsh
-      run: |
-        $all = Get-ChildItem UiPackages -Recurse -Filter *.msix
-        $package = $all | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
-        if (-not $package) { throw "UiPackages に MSIX がありません（ビルドの出力を確かめてください）。" }
-        $dependencies = @($all | Where-Object { $_.FullName -match '\\Dependencies\\x64\\' } | ForEach-Object FullName)
-        if ($dependencies.Count -gt 0) {
-          Add-AppxPackage -Path $package.FullName -DependencyPath $dependencies
-        } else {
-          Add-AppxPackage -Path $package.FullName
-        }
-        Get-AppxPackage -Name TTDeployTool | Format-List Name, PackageFamilyName, Version
+        msbuild src/TTDeployTool.Controller.Desktop.Blazor.Wpf/TTDeployTool.Controller.Desktop.Blazor.Wpf.csproj /restore /p:Configuration=Release /p:Platform=x64 `
+          /p:UiTestSignIn=true /p:OutDir=${{ github.workspace }}\UiTestApp\
+        if ($LASTEXITCODE -ne 0) { throw "UI テスト用のビルドに失敗しました" }
+        "TT_UITEST_EXE=${{ github.workspace }}\UiTestApp\ttdeploytool-blazor.exe" >> $env:GITHUB_ENV
 
     # テスト中のアプリが期限での削除のジョブを登録して手順がずれないよう、先に期限切れのデプロイを CLI で削除する
     # （このサブスクリプションは開発用で、期限切れは消してよい。2026-10-29）
@@ -100,27 +75,19 @@ jobs:
 
     - name: UI test on Azure
       run: >
-        dotnet test --project tests/TTDeployTool.Controller.Desktop.UITests --
-        --filter-class TTDeployTool.Controller.Desktop.UITests.AzureUiTests
+        dotnet test --project tests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests --configuration Release --
+        --filter-class TTDeployTool.Controller.Desktop.Blazor.BrowserTests.AzureUiTests
         --output detailed --report-xunit-trx --results-directory=${{ github.workspace }}\TestResults
 
-    # アプリの診断用のログ（パスワード・トークン・アカウント名は含まない）を結果に入れる
-    - name: Copy the diagnostic log
+    # アプリの診断用のログは、テストが結果のフォルダーに残す（TT_UITEST_RESULTS_DIRECTORY）。アプリが記録を残さずに落ちたときの手がかりとして、
+    # Windows のアプリケーションのイベント（アプリのエラー 1000・.NET Runtime 1026）も入れる
+    - name: Collect application events
       if: always()
       shell: pwsh
       run: |
-        $package = Get-AppxPackage -Name TTDeployTool | Select-Object -First 1
-        if ($package) {
-          $logs = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalState\logs"
-          if (Test-Path $logs) {
-            New-Item -ItemType Directory -Force -Path TestResults | Out-Null
-            Copy-Item (Join-Path $logs "ttdeploytool-desktop-*.log") TestResults
-          }
-        }
-        # アプリが記録を残さずに落ちたとき（WinUI の中の強制終了など）の手がかり: Windows のアプリケーションのイベント（アプリのエラー 1000・.NET Runtime 1026）
         New-Item -ItemType Directory -Force -Path TestResults | Out-Null
         Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddHours(-2); Id = 1000, 1001, 1026 } -ErrorAction SilentlyContinue |
-          Where-Object { $_.Message -match "TTDeployTool" } |
+          Where-Object { $_.Message -match "ttdeploytool|TTDeployTool|msedgewebview2" } |
           Format-List TimeCreated, Id, ProviderName, Message | Out-File TestResults/application-events.txt -Width 300
 
     - name: Upload test results

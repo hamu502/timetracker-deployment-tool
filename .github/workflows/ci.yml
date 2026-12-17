@@ -233,135 +233,6 @@ jobs:
         test "$(docker exec ttmcp id -u)" != 0
         docker logs ttmcp
 
-  # デスクトップアプリ（WinUI 3）の Store 用のパッケージ（.msixupload。x64 と arm64 のバンドル。署名なし: Store が認定の後に署名する）を作り、
-  # パッケージのマニフェストの版・対象 OS・機能を確かめる（docs/design/desktop/desktop-app.md の 9.1）。
-  # Microsoft Learn の WinUI 3 の CI の例に合わせて msbuild を使う。画面の状態と操作のテストは build ジョブ（TTDeployTool.sln）で行う
-  desktop:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    permissions:
-      contents: read
-
-    steps:
-    - uses: actions/checkout@v6
-
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v5
-      with:
-        dotnet-version: 10.0.x
-
-    - name: Setup MSBuild
-      uses: microsoft/setup-msbuild@v2
-
-    - name: Build MSIX for the Store
-      run: >
-        msbuild src/TTDeployTool.Controller.Desktop/TTDeployTool.Controller.Desktop.csproj /restore
-        /p:Configuration=Release /p:Platform=x64 /p:AppxBundlePlatforms="x64|arm64" /p:AppxBundle=Always
-        /p:UapAppxPackageBuildMode=StoreUpload /p:AppxPackageSigningEnabled=false /p:GenerateAppxPackageOnBuild=true
-        /p:AppxPackageDir=${{ github.workspace }}\AppPackages\
-
-    - name: Check package manifest
-      shell: pwsh
-      run: ./.github/scripts/check-msix.ps1 -PackageDir AppPackages -ExpectedVersion 0.1.0.0
-
-    # パッケージは 1 回で約 190MB あり、既定の 90 日では溜まりすぎるため、7 日で消す（Store に出すパッケージは release.yml で Release に載せる）
-    - name: Upload package
-      uses: actions/upload-artifact@v7
-      with:
-        name: ttdeploytool-desktop-msixupload
-        path: AppPackages/**/*.msixupload
-        retention-days: 7
-
-  # デスクトップアプリの UI テスト（docs/design/desktop/desktop-ui-tests.md）。x64 の MSIX を一時的な自己署名の証明書で署名して導入し、
-  # UI Automation（FlaUI）で操作する。Azure は使わない。証明書はこのジョブの中だけで使い、保存しない
-  desktop-ui:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-
-    steps:
-    - uses: actions/checkout@v6
-
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v5
-      with:
-        dotnet-version: 10.0.x
-
-    - name: Setup MSBuild
-      uses: microsoft/setup-msbuild@v2
-
-    # 発行者はマニフェストの Publisher（CN=TTDeployTool）と同じにし、コード署名の用途（1.3.6.1.5.5.7.3.3）を付ける。
-    # 導入できるよう、公開鍵の証明書だけを「信頼されたユーザー」に入れる
-    - name: Create a temporary signing certificate
-      id: cert
-      shell: pwsh
-      run: |
-        $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=TTDeployTool" -KeyUsage DigitalSignature `
-          -FriendlyName "TTDeployTool UI test" -CertStoreLocation "Cert:\CurrentUser\My" `
-          -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-        $cer = Join-Path $env:RUNNER_TEMP "uitest.cer"
-        Export-Certificate -Cert $cert -FilePath $cer | Out-Null
-        Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\TrustedPeople" | Out-Null
-        "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
-
-    # UI テストのモック（サインインと Azure。docs/design/desktop/desktop-ui-tests.md の 6.2）を使うビルド。この MSIX は UI テストだけに使う
-    - name: Build and sign MSIX (x64)
-      run: >
-        msbuild src/TTDeployTool.Controller.Desktop/TTDeployTool.Controller.Desktop.csproj /restore
-        /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:UiTestMock=true
-        /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true
-        /p:PackageCertificateThumbprint=${{ steps.cert.outputs.thumbprint }}
-        /p:AppxPackageDir=${{ github.workspace }}\UiPackages\
-
-    - name: Install MSIX
-      shell: pwsh
-      run: |
-        $all = Get-ChildItem UiPackages -Recurse -Filter *.msix
-        $package = $all | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
-        $dependencies = @($all | Where-Object { $_.FullName -match '\\Dependencies\\x64\\' } | ForEach-Object FullName)
-        Write-Host "Package: $($package.FullName)"
-        if ($dependencies.Count -gt 0) {
-          Add-AppxPackage -Path $package.FullName -DependencyPath $dependencies
-        } else {
-          Add-AppxPackage -Path $package.FullName
-        }
-        Get-AppxPackage -Name TTDeployTool | Format-List Name, PackageFamilyName, Version, SignatureKind
-
-    - name: UI test
-      env:
-        TT_UITEST_RESULTS_DIRECTORY: ${{ github.workspace }}\TestResults
-      run: >
-        dotnet test --project tests/TTDeployTool.Controller.Desktop.UITests --
-        --output detailed --report-xunit-trx --results-directory=${{ github.workspace }}\TestResults
-
-    # アプリの診断用のログ（パスワード・トークン・アカウント名は含まない）と、記録を残さずに落ちたときの Windows のアプリケーションのイベントを結果に入れる
-    - name: Copy the diagnostic log
-      if: always()
-      shell: pwsh
-      run: |
-        New-Item -ItemType Directory -Force -Path TestResults | Out-Null
-        $package = Get-AppxPackage -Name TTDeployTool | Select-Object -First 1
-        if ($package) {
-          $logs = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalState\logs"
-          if (Test-Path $logs) {
-            Copy-Item (Join-Path $logs "ttdeploytool-desktop-*.log") TestResults
-          }
-        }
-        Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddHours(-2); Id = 1000, 1001, 1026 } -ErrorAction SilentlyContinue |
-          Where-Object { $_.Message -match "TTDeployTool" } |
-          Format-List TimeCreated, Id, ProviderName, Message | Out-File TestResults/application-events.txt -Width 300
-
-    - name: Upload test results
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: desktop-ui-test-results
-        path: TestResults
-
   # Blazor Hybrid の試作（docs/design/desktop/desktop-blazor-hybrid.md。REVIEW_ISSUES No.79）: 画面の部品の網羅率（bUnit。行・分岐とも 100% でなければ失敗）と、
   # テスト用のホスト（Blazor Server）の画面を Chromium で本物の入力で操作するテスト（Playwright）。Azure は使わない（Fixtures のモック）
   blazor-prototype:
@@ -389,7 +260,7 @@ jobs:
         coverlet "$dll" --target dotnet --targetargs "exec $dll" --include "[TTDeployTool.Controller.Desktop.Blazor]*" \
           --threshold 100 --threshold-type line --threshold-type branch --format cobertura --output TestResults/blazor-coverage.cobertura.xml
 
-    # Core（WinUI 3 版と Blazor Hybrid 版が共有する ViewModel など）の行・分岐の網羅率 100%（オーナーの依頼、2026-11-02。前は測っておらず、分岐が 98.28% だった）
+    # Core（デスクトップアプリの ViewModel など）の行・分岐の網羅率 100%（オーナーの依頼、2026-11-02。前は測っておらず、分岐が 98.28% だった）
     - name: Coverage of the desktop Core
       run: |
         dotnet build tests/TTDeployTool.Controller.Desktop.Core.Tests --configuration Release
@@ -402,7 +273,7 @@ jobs:
         dotnet build tests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests --configuration Release
         pwsh tests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
 
-    # 画面の UX のテスト（BrowserHostTests）と、WinUI 3 版の UI テストと同じ内容のテスト（UiTests/）。WebView2Tests は Windows のジョブで動かす
+    # 画面の UX のテスト（BrowserHostTests）と、UI テスト（UiTests/。WinUI 3 版の UI テストから移したもの）。WebView2Tests は Windows のジョブで動かす
     # 画面の JavaScript（table.js）の網羅率も、このテストで取る（Chromium の CDP の Profiler。V8 のブロック網羅で 100%。オーナーの依頼、2026-11-02）
     - name: Browser tests (Playwright)
       env:
@@ -425,7 +296,7 @@ jobs:
         path: TestResults
 
   # Blazor Hybrid の試作の Windows の部分（desktop-blazor-hybrid.md の 8）: WPF のホストのビルド、Windows との連携の確認（WAM のハンドル・通知・サインイン時の起動・
-  # 通知領域・DPAPI。トークンは取らない）、WebView2 に CDP でつなぐテスト、.wapproj での MSIX の作成と導入、起動時間とメモリ（WinUI 3 のアプリのモックのビルドと比べる）。
+  # 通知領域・DPAPI。トークンは取らない）、WebView2 に CDP でつなぐテスト、.wapproj での MSIX の作成と導入、起動時間とメモリ、Store 用のパッケージ（x64・arm64）。
   # Azure は使わない。証明書はこのジョブの中だけで使い、保存しない
   blazor-prototype-windows:
     needs: changes
@@ -460,7 +331,7 @@ jobs:
         if (-not $p.WaitForExit(120000)) { $p.Kill($true); throw "確認が終わりません" }
         Write-Host "終了コード: $($p.ExitCode)"
         # 落ちたときの手がかり（crash.log と、Windows のアプリケーションのイベント）
-        foreach ($log in @((Join-Path $env:LOCALAPPDATA "TTDeployTool.BlazorPrototype\crash.log"), (Join-Path $env:TEMP "crash.log"))) {
+        foreach ($log in @((Join-Path $env:LOCALAPPDATA "TTDeployTool\crash.log"), (Join-Path $env:TEMP "crash.log"))) {
           if (Test-Path $log) { Copy-Item $log TestResults/; Get-Content $log }
         }
         Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-10); Id = 1000, 1001, 1026 } -ErrorAction SilentlyContinue |
@@ -478,7 +349,7 @@ jobs:
         if ($problems.Count -gt 0) { throw ($problems -join " / ") }
         "TT_BLAZOR_WPF_EXE=$exe" >> $env:GITHUB_ENV
 
-    # テスト用のビルド（/p:UiTestMock=true。Fixtures のモックのサインインと Azure）を別のフォルダーに作り、WebView2 のテストと計測に使う（WinUI 3 のアプリの比べる相手も同じモックのビルド）
+    # テスト用のビルド（/p:UiTestMock=true。Fixtures のモックのサインインと Azure）を別のフォルダーに作り、WebView2 のテストと計測に使う
     - name: Build the WPF host for tests (mock)
       shell: pwsh
       run: |
@@ -535,7 +406,7 @@ jobs:
         $package = Get-ChildItem BlazorPackages -Recurse -Filter *.msix | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
         Write-Host "Package: $($package.FullName) ($([math]::Round($package.Length / 1MB, 1)) MB)"
         Add-AppxPackage -Path $package.FullName
-        $installed = Get-AppxPackage -Name TTDeployTool.BlazorPrototype
+        $installed = Get-AppxPackage -Name TTDeployTool
         $data = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)\LocalState"
         New-Item -ItemType Directory -Force -Path $data | Out-Null
         # 「reactivate」: 確認の後、2 つ目の起動が 1 つ目に渡るのを待つ（1 つ目が check-waiting を書いたら、2 つ目を起動する）
@@ -569,7 +440,7 @@ jobs:
         "setting=$setting" | Set-Content TestResults/runner-notifications.txt
 
     # オーナーの実機での確認（通知など。docs/design/desktop/desktop-blazor-hybrid-check.md）のため、この実行の MSIX と、署名の証明書の公開鍵（.cer）と手順書を残す。
-    # 秘密鍵はこのジョブの中だけで使い、成果物に入れない。評価版（Desktop Preview）とは別のアプリ（TTDeployTool.BlazorPrototype）
+    # 秘密鍵はこのジョブの中だけで使い、成果物に入れない（WinUI 3 版の評価版〔Desktop Preview〕は、Blazor Hybrid 版の採用で消した。2026-12-17）
     - name: Collect the MSIX for the owner's check
       if: ${{ !cancelled() }}
       shell: pwsh
@@ -594,31 +465,6 @@ jobs:
       if: ${{ !cancelled() }}
       shell: pwsh
       run: ./.github/scripts/measure-desktop-app.ps1 -Name "Blazor Hybrid (WPF, MSIX)" -AppUserModelId $env:BLAZOR_AUMID -ProcessName ttdeploytool-blazor -Output TestResults/measure-blazor-msix.json
-
-    # 比べる相手: 今の WinUI 3 のアプリ（UI テストのモックのビルド。desktop-ui ジョブと同じ作り方）。起動して最初の画面（サインイン）が出た後の値
-    - name: Build, sign and install the WinUI 3 app for comparison
-      # WebView2 のテストが失敗しても、MSIX と計測は続けて確かめる
-      if: ${{ !cancelled() }}
-      shell: pwsh
-      run: |
-        msbuild src/TTDeployTool.Controller.Desktop/TTDeployTool.Controller.Desktop.csproj /restore `
-          /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly /p:UiTestMock=true `
-          /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true `
-          /p:PackageCertificateThumbprint=${{ steps.cert.outputs.thumbprint }} /p:AppxPackageDir=${{ github.workspace }}\WinUiPackages\
-        if ($LASTEXITCODE -ne 0) { throw "WinUI 3 のアプリのビルドに失敗しました" }
-        $all = Get-ChildItem WinUiPackages -Recurse -Filter *.msix
-        $package = $all | Where-Object { $_.FullName -notmatch '\\Dependencies\\' } | Select-Object -First 1
-        $dependencies = @($all | Where-Object { $_.FullName -match '\\Dependencies\\x64\\' } | ForEach-Object FullName)
-        Write-Host "Package: $($package.FullName) ($([math]::Round($package.Length / 1MB, 1)) MB)"
-        if ($dependencies.Count -gt 0) { Add-AppxPackage -Path $package.FullName -DependencyPath $dependencies } else { Add-AppxPackage -Path $package.FullName }
-        $installed = Get-AppxPackage -Name TTDeployTool
-        "WINUI_AUMID=$($installed.PackageFamilyName)!App" >> $env:GITHUB_ENV
-
-    - name: Measure the WinUI 3 app
-      # WebView2 のテストが失敗しても、MSIX と計測は続けて確かめる
-      if: ${{ !cancelled() }}
-      shell: pwsh
-      run: ./.github/scripts/measure-desktop-app.ps1 -Name "WinUI 3 (MSIX, mock build)" -AppUserModelId $env:WINUI_AUMID -ProcessName ttdeploytool-desktop -Output TestResults/measure-winui.json
 
     # リリース（release.yml の desktop ジョブ）と同じ作り方で、Store 用のパッケージ（.msixupload。x64・arm64）を作って中身を確かめる
     # （リリースのときに初めて失敗しないように。docs/design/desktop/desktop-blazor-hybrid.md の 16.27）。マニフェストは後で戻す

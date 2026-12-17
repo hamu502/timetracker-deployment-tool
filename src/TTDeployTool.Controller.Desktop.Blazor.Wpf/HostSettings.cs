@@ -34,7 +34,7 @@ internal static class HostSettings
 
     private static string Resolve()
     {
-#if UITEST_MOCK
+#if UITEST_MOCK || UITEST_SIGNIN
         if (Environment.GetEnvironmentVariable("TT_BLAZOR_DATA_DIRECTORY") is { Length: > 0 } test)
         {
             Directory.CreateDirectory(test);
@@ -43,7 +43,7 @@ internal static class HostSettings
 #endif
         var path = IsPackaged
             ? Windows.Storage.ApplicationData.Current.LocalFolder.Path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TTDeployTool.BlazorPrototype");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TTDeployTool");
         Directory.CreateDirectory(path);
         return path;
     }

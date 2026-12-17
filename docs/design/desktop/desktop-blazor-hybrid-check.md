@@ -16,10 +16,11 @@ CI の実行の **Summary** の下の **Artifacts** から `ttdeploytool-blazor-
 | `CHECK.md` | この手順書 |
 
 ## 2. 入れる
-1. 前に試作（2026-10-31 の確認のもの）を入れたままなら、先に外す（管理者でない PowerShell）。証明書が実行ごとに違うため、上書きでは入らないことがある。
+1. 前の版を入れたままなら、先に外す（管理者でない PowerShell）。証明書が実行ごとに違うため、上書きでは入らないことがある。2026-12-17 にパッケージの ID を `TTDeployTool.BlazorPrototype` から `TTDeployTool` に変えた（16.28）ため、両方を外す（前の ID の版の設定・ジョブの記録は引き継がない）。
 
    ```powershell
    Get-AppxPackage -Name TTDeployTool.BlazorPrototype | Remove-AppxPackage
+   Get-AppxPackage -Name TTDeployTool | Remove-AppxPackage
    ```
 2. スタート メニューで「PowerShell」を右クリックし、「**管理者として実行**」で開いて、証明書を「ローカル コンピューター」の**信頼されたユーザー**に入れる（パスは置き換える）。
 
@@ -106,7 +107,7 @@ CI（`ci.yml`）で毎回確かめている。前の手順書の番号（2026-11
 2. アプリを外す（管理者でない PowerShell）。アプリのデータ（設定・ジョブの記録）も一緒に消える。
 
    ```powershell
-   Get-AppxPackage -Name TTDeployTool.BlazorPrototype | Remove-AppxPackage
+   Get-AppxPackage -Name TTDeployTool | Remove-AppxPackage
    ```
 3. 証明書を外す（管理者の PowerShell。発行先は評価版と同じ `CN=TTDeployTool` のため、拇印で選ぶ）。
 

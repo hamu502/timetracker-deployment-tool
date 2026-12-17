@@ -618,8 +618,24 @@ WinUI 3 版の UI テストとの対応（名前は同じ。中身の違い）:
 |---|---|---|
 | デスクトップのジョブ | `release.yml` の `desktop` ジョブを、WinUI 3 版（`src/TTDeployTool.Controller.Desktop`）から Blazor Hybrid 版（`.wapproj`）に切り替えた。x64・arm64 のバンドルの `.msixupload`（Store 用。署名なし）を作り、中身を確かめて Release に載せる。CI（`blazor-prototype-windows`）でも同じ作り方で作って確かめる（リリースのときに初めて失敗しないように） | `.github/scripts/build-desktop-store.ps1`・`release.yml`・`ci.yml` |
 | タグ付けのワークフロー | 「Create Release」（`tag-release.yml`）: 版（X.Y.Z）を入れて実行すると、形・まだ無いタグか・今までの最新の版より大きいかを確かめ、実行したブランチ（ふつうは main）の最新のコミットにタグ `vX.Y.Z` を付けて push し、`release.yml` を呼ぶ（既定のトークンで push したタグでは、ほかのワークフローが動かないため。`release.yml` に `workflow_call` を足した）。タグを手で push しても、今までどおりリリースできる | `tag-release.yml`・`release.yml` |
-| アプリ名 | スタート メニューなどの表示の名前から「Blazor Hybrid の試作」を消し、「TTDeployTool」にした（説明・サインイン時の起動の名前も）。ログの「起動しました（版 …・Blazor Hybrid）」も「起動しました（版 …）」に。パッケージの ID（Identity の Name）は、CI と評価用のビルドでは `TTDeployTool.BlazorPrototype` のまま（CI の同じランナーに WinUI 3 版〔`TTDeployTool`〕も入れて比べるため）。リリースでは `TTDeployTool` か、Partner Center で予約した名前（リポジトリの変数 `TT_DESKTOP_IDENTITY_NAME`） | `Package.appxmanifest`・`build-desktop-store.ps1` |
+| アプリ名 | スタート メニューなどの表示の名前から「Blazor Hybrid の試作」を消し、「TTDeployTool」にした（説明・サインイン時の起動の名前も）。ログの「起動しました（版 …・Blazor Hybrid）」も「起動しました（版 …）」に。パッケージの ID（Identity の Name）も、16.28 で `TTDeployTool` にした。リリースでは Partner Center で予約した名前（リポジトリの変数 `TT_DESKTOP_IDENTITY_NAME`） | `Package.appxmanifest`・`build-desktop-store.ps1` |
 | 版の番号 | 0.8.x は、既に v0.9.0 まで出しているため使えない（版を戻すと、Release の並びと、Store・MSIX の更新〔版を上げないと更新できない〕が崩れる）。v0.10.0（試作の扱いを続ける）と v1.0.0（デスクトップアプリを入れた最初の正式版）を比べ、オーナーの判断で 1.0.x にした。Store の版は X.Y.Z.0 になる（評価用の Desktop Preview の 0.1.N より大きい） | — |
 
 - Store への提出の自動化（msstore・Partner Center の提出の API）は、初回の提出を手作業で行った後に検討する
 - `release.yml` と Desktop Preview は変えない決まりだったが、この項目はオーナーの依頼で `release.yml` を変えた（Desktop Preview は変えていない）
+
+### 16.28 WinUI 3 版を消す・パッケージの ID・Azure の UI テストを移す（オーナーの判断、2026-12-17）
+Blazor Hybrid 版を採用し、WinUI 3 版のブランチ（`feature/desktop-app`）は記録として PR（#51）を作って閉じた。WinUI 3 版を使う人はいない（評価版も外した）。
+
+| 項目 | 内容 |
+|---|---|
+| 消したもの | WinUI 3 版のアプリ（`src/TTDeployTool.Controller.Desktop`）、FlaUI の UI テスト（`tests/TTDeployTool.Controller.Desktop.UITests`）、評価版のワークフロー（Desktop Preview。`.github/workflows/desktop-preview.yml`）、CI の `desktop`（WinUI 3 版の Store 用のパッケージ）・`desktop-ui`（FlaUI の UI テスト）のジョブと、`blazor-prototype-windows` の WinUI 3 版との比べ（ビルド・導入・計測）、WinUI 3 版の XAML を確かめる Core のテスト（`XamlContractTests`） |
+| 移したもの | WinUI 3 版の Windows の実装（WAM のサインイン・通知・サインイン時の起動・DPAPI・クリップボード・Azure CLI のサインイン）を、WPF のホストの `Services` に移した（前はリンクで使っていた） |
+| パッケージの ID | `TTDeployTool.BlazorPrototype`（CI の同じランナーに WinUI 3 版〔`TTDeployTool`〕も入れて比べるための名前）から `TTDeployTool` にした。直接起動したときのデータのフォルダーも `%LOCALAPPDATA%\TTDeployTool`。前の ID の版は別のアプリとして扱われるため、外してから入れ直す（設定・ジョブの記録は引き継がない） |
+| arm64 | WPF のホストを x64・ARM64 でビルドできるようにした（`Platforms`、`RuntimeIdentifier` を Platform で選ぶ。`.wapproj` に ARM64 の構成）。Store 用のパッケージは x64・arm64 のバンドル |
+| Azure の UI テスト | WinUI 3 版の `AzureUiTests`（FlaUI）を、Playwright の `AzureUiTests`（`tests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests`）に移した。WPF のホストの UI テスト用のビルド（`/p:UiTestSignIn=true`: WAM の代わりに Azure CLI のサインイン）を起動し、WebView2 に CDP でつないで、サインイン → 新しくデプロイ（計画・今すぐ実行・完了と実行状況）→ デプロイの一覧（絞り込み・パスワードの表示・期限の変更）→ Azure から削除（リソースグループも）→ 同じ対象のジョブがあれば計画できない → 別の対象の予定と取り消し → 削除が終わり一覧から消える、を確かめる。Desktop System Test（`desktop-system-test.yml`）と手元での実行（`scripts/run-desktop-ui-tests.ps1`。先に `az login`）を切り替えた。WinUI 3 版にあった「閉じても通知領域に残り、もう一度起動すると出る」と「削除の実行中に別の対象のデプロイを同時に始めて止める」は、CI の `--check`・モックの UI テスト（`MockSystemTests` など）で確かめているため移していない |
+| CDP のポート | 環境変数で WebView2 の CDP（リモートデバッグ）のポートを開く処理と、テスト用のデータのフォルダーを、テスト用のビルド（`UiTestMock`・`UiTestSignIn`）だけにした（リリースのビルドでは開けない） |
+| ソリューション | `TTDeployTool.Desktop.slnx` を、Blazor Hybrid 版のプロジェクト（画面・WPF のホスト・`.wapproj`）とそのテストにした |
+| ドキュメント | README のデスクトップアプリの節、`desktop-app-store.md`、`desktop-ui-tests.md`（冒頭に切り替えの注記）、Desktop Preview の文書（`desktop-preview.md`・`DESKTOP_PREVIEW_INSTALL.md`。冒頭に廃止の注記を入れ、記録として残す） |
+
+- Azure の UI テストは料金がかかり、承認（systemtest の環境）が要るため、CI では動かさない（Linux の CI では、環境変数が無いのでスキップする）。最初の実行は、オーナーの承認を得て手動で行う

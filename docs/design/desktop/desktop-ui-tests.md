@@ -5,6 +5,12 @@
 - 状況: 案。オーナーの回答で決めたこと: 道具は FlaUI、範囲は CI とローカルの半自動の両方を段階的に、診断用のログ（`desktop-app.md` の 7.2）を先に入れる。8 の論点もオーナーの回答で決めた（CI は署名した MSIX・Dry-run は保存まで・半自動は実行と削除まで）。一次情報の確認日は 2026-10-19
 - 記録: `docs/REVIEW_ISSUES.md` の No.51（予定）
 
+> [!IMPORTANT]
+> **2026-12-17 から**: デスクトップアプリは Blazor Hybrid 版を採用し、WinUI 3 版と FlaUI の UI テスト（`tests/TTDeployTool.Controller.Desktop.UITests`）を消しました。
+> CI とモックの UI テストは Playwright（`tests/TTDeployTool.Controller.Desktop.Blazor.BrowserTests` の `UiTests/`・`WebView2Tests`）に、本物の Azure の UI テスト（6.1 の System Test・6 の手元での実行）は
+> 同じプロジェクトの `AzureUiTests`（WPF のホストの UI テスト用のビルド〔`/p:UiTestSignIn=true`〕を起動し、WebView2 に CDP でつなぐ）に移しました（[desktop-blazor-hybrid.md の 16.28](desktop-blazor-hybrid.md)）。
+> 以下は WinUI 3 版のときの設計の記録です。
+
 ## 1. 目的
 Windows の実機での確認で、次の問題が見つかった。どれも `Desktop.Core` の単体テスト（Linux で動く ViewModel のテスト）では見つけられない。
 - Visual Studio でビルドすると、デスクトップアプリのプロジェクトが省かれて起動できない（`.slnx` のプラットフォームの対応付け）
