@@ -26,6 +26,18 @@ BeforeAll {
 "@
     }
 
+    # 言語のリソースのパッケージ（ResourceId があり、機能・対象 OS を持たない。.wapproj のバンドルに入る）
+    function script:New-ResourceManifest([string] $Version = "1.2.3.0") {
+        return @"
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
+  <Identity Name="TTDeployTool" Publisher="CN=Test" Version="$Version" ResourceId="split.language-ja" />
+  <Properties><ResourcePackage>true</ResourcePackage></Properties>
+  <Resources><Resource Language="JA-JP" /></Resources>
+</Package>
+"@
+    }
+
     # $Entries: zip の中の名前 → 内容（文字列）またはファイルのパス（FileInfo）
     function script:New-Zip([string] $Path, [hashtable] $Entries) {
         $zip = [System.IO.Compression.ZipFile]::Open($Path, "Create")
@@ -73,6 +85,16 @@ Describe "check-msix.ps1" {
     It "x64 と arm64 のパッケージが正しければ成功する" {
         $dir = New-Upload (Both)
         { & $script:Check -PackageDir $dir -ExpectedVersion "1.2.3.0" *> $null } | Should -Not -Throw
+    }
+
+    It "言語のリソースのパッケージは版だけ確かめる" {
+        $manifests = Both; $manifests["language-ja"] = New-ResourceManifest
+        $dir = New-Upload $manifests
+        { & $script:Check -PackageDir $dir -ExpectedVersion "1.2.3.0" *> $null } | Should -Not -Throw
+        Remove-Item -Recurse -Force (Join-Path $script:Work "*")
+        $manifests = Both; $manifests["language-ja"] = New-ResourceManifest -Version "1.2.3.4"
+        $dir = New-Upload $manifests
+        { & $script:Check -PackageDir $dir -ExpectedVersion "1.2.3.0" } | Should -Throw "*版が 1.2.3.4 です（期待: 1.2.3.0）*"
     }
 
     It ".msixupload が 1 つでなければ失敗する" {

@@ -45,6 +45,11 @@ foreach ($package in $packages) {
     [xml] $manifest = Get-Content (Join-Path $dir "AppxManifest.xml")
     $identity = $manifest.Package.Identity
     if ($identity.Version -ne $ExpectedVersion) { throw "$($package.Name): 版が $($identity.Version) です（期待: $ExpectedVersion）。" }
+    # 言語のリソースのパッケージ（language-ja など。ResourceId がある）は、機能・対象 OS・アーキテクチャを持たないため、版だけ確かめる（2026-12-17）
+    if ($identity.GetAttribute("ResourceId")) {
+        Write-Host "$($package.Name): $($identity.Name) $($identity.Version) リソース（$($identity.GetAttribute("ResourceId"))）"
+        continue
+    }
     $family = $manifest.Package.Dependencies.TargetDeviceFamily
     if ($family.Name -ne "Windows.Desktop" -or [version] $family.MinVersion -lt [version] "10.0.17763.0") {
         throw "$($package.Name): 対象 OS が $($family.Name) $($family.MinVersion) です（期待: Windows.Desktop 10.0.17763.0 以降）。"

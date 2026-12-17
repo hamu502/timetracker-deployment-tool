@@ -640,3 +640,4 @@ Blazor Hybrid 版を採用し、WinUI 3 版のブランチ（`feature/desktop-ap
 
 - Azure の UI テストは料金がかかり、承認（systemtest の環境）が要るため、CI では動かさない（Linux の CI では、環境変数が無いのでスキップする）。最初の実行は、オーナーの承認を得て手動で行う
 - Store 用のパッケージ（x64・arm64）を CI で作ると、arm64 のアップロード用のレイアウト（`obj\arm64\Release\PackageUploadLayout\…\wwwroot\_content\…`）のパスが 260 文字を超え、コピーできずに失敗した（MSB3021。b1dd9a1 の CI）。`build-desktop-store.ps1` で、リポジトリを短いドライブ名（`subst`）に割り当て、そこでビルドするようにした（release.yml と CI が同じスクリプトを使う）
+- その次の CI で、バンドルに言語のリソースのパッケージ（`language-ja.msix`。機能を持たない）が入っていて、`check-msix.ps1` が機能の不足として失敗した。リソースのパッケージ（`ResourceId` がある）は版だけ確かめるようにした
