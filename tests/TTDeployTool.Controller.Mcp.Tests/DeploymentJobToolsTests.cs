@@ -22,6 +22,9 @@ internal sealed class ManualTimeProvider : TimeProvider
     public DateTimeOffset Now { get; set; } = new(2026, 10, 15, 12, 0, 0, TimeSpan.Zero);
 
     public override DateTimeOffset GetUtcNow() => Now;
+
+    // 利用可能期限日をどの環境でも同じにする
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }
 
 public sealed class DeploymentJobToolsTests
@@ -63,7 +66,7 @@ public sealed class DeploymentJobToolsTests
             _credentials.Add(credential);
             return _gateway.Object;
         },
-        NullLogger<DeploymentJobTools>.Instance);
+        NullLogger<DeploymentJobTools>.Instance, _time);
 
     private static string Json(object value) => JsonSerializer.Serialize(value, McpServerHost.JsonOptions);
 
@@ -78,12 +81,15 @@ public sealed class DeploymentJobToolsTests
 
     private void DeploymentSucceeds(string? url = "https://demo-tt.example.io")
     {
-        _gateway.Setup(g => g.EnsureContainerAppEnvAsync("sub", "rg", "demo", "japaneast", It.IsAny<CancellationToken>()))
+        _gateway.Setup(g => g.EnsureContainerAppEnvAsync("sub", "rg", "demo", "japaneast", It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Mock.Of<ContainerAppManagedEnvironmentResource>());
         _gateway.Setup(g => g.CreateOrUpdateContainerAppAsync("sub", "rg", "demo", "japaneast", It.IsAny<DeployOptions>(),
                 It.IsAny<ContainerAppManagedEnvironmentResource>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ContainerAppsDeployment("demo-tt", "demo-db", "demo-redis", url));
     }
+
+    // 2026-10-15 から 32 日後の終わり（UTC）
+    private static readonly ExpiryInfo DefaultExpiry = new("2026-11-16T23:59:59.0000000Z", "2026-11-16（既定: 今日から 32 日後）", "default", DeploymentTools.ExpiryNote);
 
     private Task<DeploymentPlanResult> Plan(DeploymentJobTools? tools = null) => (tools ?? Tools()).PlanDeployment(app_name: "demo", cancellationToken: Ct);
 
@@ -131,7 +137,78 @@ public sealed class DeploymentJobToolsTests
         result.Warnings.Should().ContainSingle().Which.Should().Contain("リソースグループ 'rg' がまだ無い");
         result.Resolved.DbPassword.Should().Be("********（環境変数）");
         result.ResourceNames.Should().Be(new ResourceNames("demo-env", "demo-tt", "demo-db", "demo-redis"));
+        result.ExpiresOn.Should().Be(DefaultExpiry);
         Json(result).Should().NotContain(DbPassword).And.NotContain(TrackerPassword);
+        Json(result).Should().Contain("\"expires_on\":{\"expires_at\":\"2026-11-16T23:59:59.0000000Z\"");
+    }
+
+    [Fact]
+    public async Task PlanDeployment_Should_Use_The_Specified_Expiry_Date()
+    {
+        var result = await Tools().PlanDeployment(app_name: "demo", expires_on: "2026-12-01", cancellationToken: Ct);
+
+        result.Blockers.Should().BeEmpty();
+        result.ExpiresOn.Should().Be(new ExpiryInfo("2026-12-01T23:59:59.0000000Z", "2026-12-01", "specified", DeploymentTools.ExpiryNote));
+    }
+
+    [Fact]
+    public async Task PlanDeployment_Should_Allow_No_Expiry_Without_The_Auto_Delete_Note()
+    {
+        var result = await Tools().PlanDeployment(app_name: "demo", expires_on: "none", cancellationToken: Ct);
+
+        result.ExpiresOn.Should().Be(new ExpiryInfo(null, "期限なし", "specified", null));
+    }
+
+    [Fact]
+    public async Task PlanDeployment_Should_Inherit_The_Current_Expiry()
+    {
+        ExistingResourceGroup();
+        ExistingEnvironment();
+        _apps.Add(new ContainerAppInfo("demo-tt", EnvId,
+            new Dictionary<string, string>(ManagedTags.For("demo")) { [DeploymentExpiry.ExpiresAtKey] = "2026-10-31T14:59:59Z" }));
+
+        var result = await Plan();
+
+        result.ExpiresOn.Should().Be(new ExpiryInfo("2026-10-31T14:59:59.0000000Z", "2026-10-31（今の期限を引き継ぎます）", "inherited", DeploymentTools.ExpiryNote));
+    }
+
+    [Fact]
+    public async Task PlanDeployment_Should_Show_The_Group_To_Record()
+    {
+        // docs/design/common/deployment-groups.md の 6
+        var added = await Tools().PlanDeployment(app_name: "demo", group: " 研修 ", cancellationToken: Ct);
+        added.Group.Should().Be(new GroupInfo("研修", null, "グループ: 研修"));
+        added.Resolved.Group.Should().Be("研修");
+        Json(added).Should().Contain("\"group\":{\"name\":\"研修\",\"current\":null,\"display\":\"グループ: 研修\"}");
+
+        ExistingResourceGroup();
+        ExistingEnvironment();
+        _apps.Add(new ContainerAppInfo("demo-tt", EnvId, new Dictionary<string, string>(ManagedTags.For("demo")) { [DeploymentGroup.Key] = "営業" }));
+        var inherited = await Plan();
+        inherited.Group.Should().Be(new GroupInfo("営業", "営業", "グループ: 営業（今のグループを引き継ぎます）"));
+
+        var wrong = await Tools().PlanDeployment(app_name: "demo", group: "a\nb", cancellationToken: Ct);
+        wrong.Blockers.Should().ContainSingle().Which.Should().Contain("制御文字");
+        wrong.Group.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PlanDeployment_Should_Block_A_Past_Expiry_Date()
+    {
+        var result = await Tools().PlanDeployment(app_name: "demo", expires_on: "2026-10-14", cancellationToken: Ct);
+
+        result.PlanId.Should().BeNull();
+        result.Blockers.Should().ContainSingle().Which.Should().Contain("今日以降の日付を指定してください");
+    }
+
+    [Fact]
+    public async Task PlanDeployment_Should_Reject_A_Malformed_Expiry_Without_Reading_Azure()
+    {
+        var result = await Tools().PlanDeployment(app_name: "demo", expires_on: "2026/12/01", cancellationToken: Ct);
+
+        result.Blockers.Should().ContainSingle().Which.Should().Contain("yyyy-MM-dd");
+        result.ExpiresOn.Should().BeNull();
+        _gatewayLoggers.Should().BeEmpty();
     }
 
     [Fact]
@@ -193,8 +270,9 @@ public sealed class DeploymentJobToolsTests
         status.Status.Should().Be("succeeded");
         status.Kind.Should().Be("deploy");
         status.Target.Should().Be(new JobTargetInfo("sub", "rg", "demo"));
-        status.CurrentStep.Should().Be(new JobStepInfo(3, 3, "Container Apps（DB / Redis / Timetracker）"));
-        status.Result.Should().Be(new DeploymentJobResult("rg", "demo-env", "demo-tt", "demo-db", "demo-redis", "https://demo-tt.example.io"));
+        status.CurrentStep.Should().Be(new JobStepInfo(3, 3, "Container Apps（DB / Redis / TimeTracker）"));
+        status.Result.Should().Be(new DeploymentJobResult("rg", "demo-env", "demo-tt", "demo-db", "demo-redis", "https://demo-tt.example.io",
+            ExpiresOn: DefaultExpiry));
         status.Error.Should().BeNull();
         status.CompletedAt.Should().Be(_time.Now);
         // 計画は一度だけ使える
@@ -360,6 +438,7 @@ public sealed class DeploymentJobToolsTests
         info.Tt.Should().Be(new ContainerAppState("demo-tt", "Succeeded", "Running", "densocreate/timetracker:11.0.1-linux-postgres", 1.5, "3Gi",
             "demo-tt--r1", "demo-tt.example.io", true));
         info.Db!.Managed.Should().BeFalse();
+        info.Group.Should().BeNull("グループのタグが無い");
         info.Redis.Should().BeNull();
         info.Endpoint.Should().Be("https://demo-tt.example.io");
     }
@@ -416,7 +495,7 @@ public sealed class DeploymentJobToolsTests
 
         var status = Tools().GetJobStatus(started.JobId);
         status.Status.Should().Be("succeeded");
-        status.CurrentStep.Should().Be(new JobStepInfo(4, 4, "Container Apps（DB / Redis / Timetracker）"));
+        status.CurrentStep.Should().Be(new JobStepInfo(4, 4, "Container Apps（DB / Redis / TimeTracker）"));
         status.Result!.StorageAccount.Should().Be(Account);
         _gateway.Verify(g => g.EnsureDbStorageAsync("sub", "rg", "demo", "japaneast", It.IsAny<ContainerAppManagedEnvironmentResource>(), It.IsAny<CancellationToken>()), Times.Once);
         _gateway.Verify(g => g.CreateOrUpdateContainerAppAsync("sub", "rg", "demo", "japaneast",
@@ -447,11 +526,12 @@ public sealed class DeploymentJobToolsTests
                 [DbPersistence.StorageName]),
         ]);
         _gateway.Setup(g => g.GetStorageAccountAsync("sub", "rg", Account, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new StorageAccountInfo(Account, "japaneast", ManagedTags.For("demo")));
+            .ReturnsAsync(new StorageAccountInfo(Account, "japaneast", new Dictionary<string, string>(ManagedTags.For("demo")) { [DeploymentGroup.Key] = "研修" }));
 
         var info = await Tools().GetDeploymentInfo(app_name: "demo", cancellationToken: Ct);
 
         info.Persistence.Should().Be(new PersistenceState(true, Account, true));
+        info.Group.Should().Be("研修", "Container App に無ければストレージアカウントのものを読む");
     }
 
     [Fact]
@@ -626,7 +706,7 @@ public sealed class DeploymentJobToolsTests
 
         await act.Should().ThrowAsync<McpException>().WithMessage("server 方式を使うには、MCP サーバーのアプリロール TTDeployTool.Deploy.Server が必要です（使える方式: user）。");
         // 計画は使用済みにしない
-        _plans.Find<IdentityPlan<TTDeployTool.Application.Deployment.DeploymentPlan>>(planId, LocalCallerContext.Id).Status.Should().Be(PlanLookupStatus.Found);
+        _plans.Find<TTDeployTool.Application.Workflows.StoredPlan<TTDeployTool.Application.Deployment.DeploymentPlan>>(planId, LocalCallerContext.Id).Status.Should().Be(PlanLookupStatus.Found);
         _jobs.List(LocalCallerContext.Id, null).Should().BeEmpty();
     }
 

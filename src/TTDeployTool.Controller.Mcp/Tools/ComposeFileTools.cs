@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using TTDeployTool.Application.Compose;
 using TTDeployTool.Domain.Deployment;
 
 namespace TTDeployTool.Controller.Mcp.Tools;
@@ -36,9 +37,9 @@ public sealed class ComposeFileTools
         [Description("DB 名（既定 timetracker）")] string? db_name = null,
         [Description("timetracker イメージのタグ（既定は DB 種別に応じたタグ）")] string? tt_tag = null,
         [Description("DB のパスワード。会話に残るため、サーバーの環境変数 TT_MCP_DB_PASSWORD での設定を推奨")] string? db_password = null,
-        [Description("Timetracker のパスワード。会話に残るため、サーバーの環境変数 TT_MCP_TRACKER_PASSWORD での設定を推奨")] string? tracker_password = null,
-        [Description("Timetracker の CPU（Dry-run では使わない）")] double? tt_cpu = null,
-        [Description("Timetracker のメモリ（Gi。Dry-run では使わない）")] double? tt_memory_gi = null,
+        [Description("TimeTracker のパスワード。会話に残るため、サーバーの環境変数 TT_MCP_TRACKER_PASSWORD での設定を推奨")] string? tracker_password = null,
+        [Description("TimeTracker の CPU（Dry-run では使わない）")] double? tt_cpu = null,
+        [Description("TimeTracker のメモリ（Gi。Dry-run では使わない）")] double? tt_memory_gi = null,
         [Description("DB の CPU（Dry-run では使わない）")] double? db_cpu = null,
         [Description("DB のメモリ（Gi。Dry-run では使わない）")] double? db_memory_gi = null,
         [Description("Redis の CPU（Dry-run では使わない）")] double? redis_cpu = null,
@@ -55,29 +56,27 @@ public sealed class ComposeFileTools
         if (errors.Count > 0)
             throw new McpException("設定に誤りがあるため、ファイルを生成しませんでした:\n- " + string.Join("\n- ", errors));
 
-        var composePath = Path.Combine(directory, DeploymentTools.ComposeFileName);
-        var envPath = Path.Combine(directory, DeploymentTools.EnvFileName);
-        if (!overwrite && (File.Exists(composePath) || File.Exists(envPath)))
+        ComposeFiles files;
+        string compose;
+        try
+        {
+            (files, compose) = ComposeExporter.Write(directory, resolved.Options, overwrite);
+        }
+        catch (ComposeExportException ex) when (ex.Failure == ComposeExportFailure.AlreadyExists)
+        {
             throw new McpException(
                 $"{directory} に {DeploymentTools.ComposeFileName} または {DeploymentTools.EnvFileName} が既にあるため、上書きしませんでした。" +
                 "上書きしてよい場合は overwrite=true を指定してください（.env の以前のパスワードは失われます）。");
-
-        var compose = ComposeGenerator.GenerateCompose(resolved.Options);
-        try
-        {
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(composePath, compose);
-            File.WriteAllText(envPath, ComposeGenerator.GenerateEnv(resolved.Options));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (ComposeExportException ex)
         {
-            throw new McpException($"{directory} に書き込めませんでした: {ex.Message}");
+            throw new McpException($"{directory} に書き込めませんでした: {ex.Detail}");
         }
         _logger.LogInformation("docker-compose.yml と .env を生成しました: {Directory}", directory);
 
         return new ComposeResult(
-            ComposePath: composePath,
-            EnvPath: envPath,
+            ComposePath: files.ComposePath,
+            EnvPath: files.EnvPath,
             ComposeContent: compose,
             Warnings: DeploymentAdvisor.GetWarnings(resolved.Options, ValidationTarget.Compose),
             NextSteps:

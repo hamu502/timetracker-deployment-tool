@@ -26,7 +26,7 @@ public class DeploymentRunnerTests
         var env = new Mock<ContainerAppManagedEnvironmentResource>().Object;
         gateway.Setup(g => g.EnsureResourceGroupAsync("sub", "rg", "japaneast", It.IsAny<CancellationToken>()))
             .Callback(() => calls.Add("rg")).Returns(Task.CompletedTask);
-        gateway.Setup(g => g.EnsureContainerAppEnvAsync("sub", "rg", "demo", "japaneast", It.IsAny<CancellationToken>()))
+        gateway.Setup(g => g.EnsureContainerAppEnvAsync("sub", "rg", "demo", "japaneast", It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
             .Callback(() => calls.Add("env")).ReturnsAsync(env);
         gateway.Setup(g => g.CreateOrUpdateContainerAppAsync("sub", "rg", "demo", "japaneast", It.IsAny<DeployOptions>(), env, It.IsAny<CancellationToken>()))
             .Callback(() => calls.Add("apps"))
@@ -43,7 +43,9 @@ public class DeploymentRunnerTests
         var result = await new DeploymentRunner(gateway.Object).RunAsync(Options(), cancellationToken: TestContext.Current.CancellationToken);
 
         calls.Should().Equal("rg", "env", "apps");
-        result.Should().Be(new DeploymentResult("rg", "demo-env", "demo-tt", "demo-db", "demo-redis", "https://demo-tt.example.io"));
+        (result with { Expiry = null, Group = null }).Should().Be(new DeploymentResult("rg", "demo-env", "demo-tt", "demo-db", "demo-redis", "https://demo-tt.example.io"));
+        result.Group.Should().Be(new GroupDecision(null, null), "グループを指定しない新しいデプロイ");
+        result.Expiry!.Source.Should().Be(ExpirySource.Default);
     }
 
     [Fact]
@@ -146,7 +148,7 @@ public class DeploymentRunnerTests
         await new DeploymentRunner(gateway.Object).RunAsync(Options(), cancellationToken: cts.Token);
 
         gateway.Verify(g => g.EnsureResourceGroupAsync("sub", "rg", "japaneast", cts.Token));
-        gateway.Verify(g => g.EnsureContainerAppEnvAsync("sub", "rg", "demo", "japaneast", cts.Token));
+        gateway.Verify(g => g.EnsureContainerAppEnvAsync("sub", "rg", "demo", "japaneast", It.IsAny<IReadOnlyDictionary<string, string>?>(), cts.Token));
         gateway.Verify(g => g.CreateOrUpdateContainerAppAsync("sub", "rg", "demo", "japaneast", It.IsAny<DeployOptions>(),
             It.IsAny<ContainerAppManagedEnvironmentResource>(), cts.Token));
     }

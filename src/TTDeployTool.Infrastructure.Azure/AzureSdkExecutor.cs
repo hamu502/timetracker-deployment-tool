@@ -2,6 +2,7 @@ using Azure;
 using Azure.Core;
 using Azure.ResourceManager;
 using Azure.ResourceManager.Resources;
+using Azure.ResourceManager.Resources.Models;
 using Azure.ResourceManager.AppContainers;
 using Azure.ResourceManager.AppContainers.Models;
 using Azure.ResourceManager.Authorization;
@@ -19,7 +20,7 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
     private readonly ArmClient _arm;
 
     public AzureSdkExecutor(IDeploymentLogger logger, TokenCredential credential)
-        : this(logger, new ArmClient(credential))
+        : this(logger, HappyEyeballs.Arm(credential))
     {
     }
 
@@ -48,12 +49,16 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
             return;
         }
 
-        await rgs.CreateOrUpdateAsync(WaitUntil.Completed, rgName, new ResourceGroupData(location), cancellationToken);
+        var data = new ResourceGroupData(location);
+        foreach (var (key, value) in ManagedTags.ForResourceGroup())
+            data.Tags[key] = value;
+        await rgs.CreateOrUpdateAsync(WaitUntil.Completed, rgName, data, cancellationToken);
         _logger.Info($"ResourceGroup を作成: {rgName}");
     }
 
     public async Task<ContainerAppManagedEnvironmentResource> EnsureContainerAppEnvAsync(
-        string subscriptionId, string rgName, string appName, string location, CancellationToken cancellationToken = default)
+        string subscriptionId, string rgName, string appName, string location, IReadOnlyDictionary<string, string>? lifecycleTags,
+        CancellationToken cancellationToken = default)
     {
         var envName = ResourceNaming.Environment(appName);
         var rg = _arm.GetResourceGroupResource(new ResourceIdentifier($"/subscriptions/{subscriptionId}/resourceGroups/{rgName}"));
@@ -75,7 +80,7 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
             return existing.Value!;
         }
 
-        var data = ContainerAppSpecBuilder.BuildManagedEnvironment(location, appName);
+        var data = ContainerAppSpecBuilder.BuildManagedEnvironment(location, appName, lifecycleTags);
         var envOp = await envCollection.CreateOrUpdateAsync(WaitUntil.Completed, envName, data, cancellationToken);
         var env = envOp.Value;
         _logger.Info($"Container Apps Environment を作成: {envName}");
@@ -201,7 +206,7 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
         try
         {
             dbAppOp = await apps.CreateOrUpdateAsync(WaitUntil.Completed, dbAppName,
-                ContainerAppSpecBuilder.WithManagedTags(ContainerAppSpecBuilder.BuildDbApp(opts, location, env.Id), appName, dbTags),
+                ContainerAppSpecBuilder.WithManagedTags(ContainerAppSpecBuilder.BuildDbApp(opts, location, env.Id), appName, dbTags, opts.LifecycleTags),
                 cancellationToken);
         }
         catch (Exception) when (stoppedDb != null)
@@ -224,18 +229,18 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
         var redisAppName = ResourceNaming.RedisApp(appName);
         var redisTags = await GetExistingTagsAsync(apps, redisAppName, cancellationToken);
         var redisAppOp = await apps.CreateOrUpdateAsync(WaitUntil.Completed, redisAppName,
-            ContainerAppSpecBuilder.WithManagedTags(ContainerAppSpecBuilder.BuildRedisApp(opts, location, env.Id), appName, redisTags),
+            ContainerAppSpecBuilder.WithManagedTags(ContainerAppSpecBuilder.BuildRedisApp(opts, location, env.Id), appName, redisTags, opts.LifecycleTags),
             cancellationToken);
         var redisApp = redisAppOp.Value;
         var redisEndpointHost = redisAppName;
         _logger.Info($"Redis app ready: {redisApp.Data.Name} (endpoint: {redisEndpointHost}:{ContainerAppSpecBuilder.RedisPort})");
 
-        // 3) Timetracker
+        // 3) TimeTracker
         var ttAppName = ResourceNaming.TimetrackerApp(appName);
         var ttTags = await GetExistingTagsAsync(apps, ttAppName, cancellationToken);
         var ttAppOp = await apps.CreateOrUpdateAsync(WaitUntil.Completed, ttAppName,
             ContainerAppSpecBuilder.WithManagedTags(
-                ContainerAppSpecBuilder.BuildTimetrackerApp(opts, location, env.Id, dbEndpointHost, redisEndpointHost), appName, ttTags),
+                ContainerAppSpecBuilder.BuildTimetrackerApp(opts, location, env.Id, dbEndpointHost, redisEndpointHost), appName, ttTags, opts.LifecycleTags),
             cancellationToken);
         var ttApp = ttAppOp.Value;
         var ttUrl = ttApp.Data.Configuration?.Ingress?.Fqdn != null
@@ -245,11 +250,11 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
         _logger.Success($"Container Apps ready: {ttApp.Data.Name}, {dbApp.Data.Name}, {redisApp.Data.Name}");
         if (!string.IsNullOrEmpty(ttUrl))
         {
-            _logger.Success($"Timetracker endpoint: {ttUrl}");
+            _logger.Success($"TimeTracker endpoint: {ttUrl}");
         }
         else
         {
-            _logger.Warn("Timetracker endpoint FQDN not available yet. Check Container App ingress settings.");
+            _logger.Warn("TimeTracker endpoint FQDN not available yet. Check Container App ingress settings.");
         }
 
         return new ContainerAppsDeployment(ttApp.Data.Name, dbApp.Data.Name, redisApp.Data.Name,
@@ -276,7 +281,9 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
     {
         var sub = _arm.GetSubscriptionResource(new ResourceIdentifier($"/subscriptions/{subscriptionId}"));
         var existing = await sub.GetResourceGroups().GetIfExistsAsync(rgName, cancellationToken);
-        return existing.HasValue ? new ResourceGroupInfo(existing.Value!.Data.Name, existing.Value.Data.Location.Name) : null;
+        return existing.HasValue
+            ? new ResourceGroupInfo(existing.Value!.Data.Name, existing.Value.Data.Location.Name, new Dictionary<string, string>(existing.Value.Data.Tags))
+            : null;
     }
 
     public async Task<ManagedEnvironmentInfo?> GetEnvironmentAsync(
@@ -323,6 +330,53 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
                 StorageNames(app.Data)));
         }
         return result;
+    }
+
+    public async Task<IReadOnlyDictionary<string, string>?> GetContainerAppSecretsAsync(
+        string subscriptionId, string rgName, string name, CancellationToken cancellationToken = default)
+    {
+        var existing = await ResourceGroup(subscriptionId, rgName).GetContainerApps().GetIfExistsAsync(name, cancellationToken);
+        if (!existing.HasValue)
+            return null;
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var secret in existing.Value!.GetSecretsAsync(cancellationToken))
+        {
+            // Key Vault を参照するシークレットは値が返らない（本ツールは使わない）
+            if (secret.Name != null && secret.Value != null)
+                result[secret.Name] = secret.Value;
+        }
+        return result;
+    }
+
+    // リソースの PUT で書き換えると、GET で値の返らないシークレットが消えるため、タグの API で書き換える
+    public Task UpdateContainerAppTagsAsync(
+        string subscriptionId, string rgName, string name, IReadOnlyDictionary<string, string> tags, CancellationToken cancellationToken = default) =>
+        MergeTagsAsync(ContainerAppResource.CreateResourceIdentifier(subscriptionId, rgName, name), tags, cancellationToken);
+
+    public Task UpdateStorageAccountTagsAsync(
+        string subscriptionId, string rgName, string accountName, IReadOnlyDictionary<string, string> tags, CancellationToken cancellationToken = default) =>
+        MergeTagsAsync(StorageAccountResource.CreateResourceIdentifier(subscriptionId, rgName, accountName), tags, cancellationToken);
+
+    public Task DeleteContainerAppTagsAsync(
+        string subscriptionId, string rgName, string name, IReadOnlyDictionary<string, string> tags, CancellationToken cancellationToken = default) =>
+        PatchTagsAsync(ContainerAppResource.CreateResourceIdentifier(subscriptionId, rgName, name), TagPatchMode.Delete, tags, cancellationToken);
+
+    public Task DeleteStorageAccountTagsAsync(
+        string subscriptionId, string rgName, string accountName, IReadOnlyDictionary<string, string> tags, CancellationToken cancellationToken = default) =>
+        PatchTagsAsync(StorageAccountResource.CreateResourceIdentifier(subscriptionId, rgName, accountName), TagPatchMode.Delete, tags, cancellationToken);
+
+    // タグの API の Merge（指定したタグだけを加える・上書きする。リソースの設定は変えず、新しいリビジョンも作らない）
+    private Task MergeTagsAsync(ResourceIdentifier resource, IReadOnlyDictionary<string, string> tags, CancellationToken cancellationToken) =>
+        PatchTagsAsync(resource, TagPatchMode.Merge, tags, cancellationToken);
+
+    // タグの API（Merge は指定したタグを加える・上書きする。Delete は指定した名前と値の組のタグを消す）
+    private async Task PatchTagsAsync(
+        ResourceIdentifier resource, TagPatchMode mode, IReadOnlyDictionary<string, string> tags, CancellationToken cancellationToken)
+    {
+        var patch = new TagResourcePatch { PatchMode = mode };
+        foreach (var (key, value) in tags)
+            patch.TagValues[key] = value;
+        await _arm.GetTagResource(TagResource.CreateResourceIdentifier(resource)).UpdateAsync(WaitUntil.Completed, patch, cancellationToken);
     }
 
     public async Task<bool> DeleteContainerAppAsync(string subscriptionId, string rgName, string name, CancellationToken cancellationToken = default)
@@ -394,6 +448,24 @@ public class AzureSdkExecutor : IAzureDeploymentGateway
         if (!existing.HasValue)
             return false;
         await existing.Value!.DeleteAsync(WaitUntil.Completed, cancellationToken);
+        return true;
+    }
+
+    public async Task<IReadOnlyList<AzureResourceInfo>> ListResourcesAsync(string subscriptionId, string rgName, CancellationToken cancellationToken = default)
+    {
+        var result = new List<AzureResourceInfo>();
+        await foreach (var resource in ResourceGroup(subscriptionId, rgName).GetGenericResourcesAsync(cancellationToken: cancellationToken))
+            result.Add(new AzureResourceInfo(resource.Data.Name, resource.Data.ResourceType.ToString()));
+        return result;
+    }
+
+    public async Task<bool> DeleteResourceGroupAsync(string subscriptionId, string rgName, CancellationToken cancellationToken = default)
+    {
+        var sub = _arm.GetSubscriptionResource(new ResourceIdentifier($"/subscriptions/{subscriptionId}"));
+        var existing = await sub.GetResourceGroups().GetIfExistsAsync(rgName, cancellationToken);
+        if (!existing.HasValue)
+            return false;
+        await existing.Value!.DeleteAsync(WaitUntil.Completed, cancellationToken: cancellationToken);
         return true;
     }
 

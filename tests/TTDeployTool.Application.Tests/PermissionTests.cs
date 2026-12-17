@@ -169,6 +169,19 @@ public class DeploymentPlannerTests
     }
 
     [Fact]
+    public async Task Should_Not_Require_Environment_Write_For_The_Managed_Environment()
+    {
+        // 利用可能期限のタグは Environment を作るときだけ書き、既存のものには書かない（No.60）
+        ResourceGroupExists();
+        _gateway.Setup(g => g.GetEnvironmentAsync("sub", "rg", "demo-env", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ManagedEnvironmentInfo("id", "demo-env", "japaneast", ManagedTags.For("demo")));
+
+        var result = await new DeploymentPlanner(_gateway.Object).CheckPermissionsAsync(Opts, Ct);
+
+        result.MissingActions.Should().Equal(AzurePermissions.ContainerAppWrite, AzurePermissions.EnvironmentJoin);
+    }
+
+    [Fact]
     public async Task Should_Not_Require_Environment_Write_When_Environment_Exists()
     {
         ResourceGroupExists();
@@ -205,7 +218,7 @@ public class DeploymentPlannerTests
     [Fact]
     public async Task Should_Require_Resource_Group_Permissions_For_Apps_To_Be_Created()
     {
-        // DB アプリだけが既存。作成する Redis / Timetracker は、リソースでの権限では判定しない
+        // DB アプリだけが既存。作成する Redis / TimeTracker は、リソースでの権限では判定しない
         ResourceGroupExists();
         _gateway.Setup(g => g.GetEnvironmentAsync("sub", "rg", "demo-env", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ManagedEnvironmentInfo("id", "demo-env", "japaneast", new Dictionary<string, string>()));

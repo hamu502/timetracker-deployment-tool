@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  デスクトップアプリ（Blazor Hybrid の WPF のホスト）を MSIX にまとめる（Windows Application Packaging Project。docs/design/desktop/desktop-blazor-hybrid.md の 8・16.27）。
+  単一プロジェクトの MSIX は WinUI 向けのため、WPF は Microsoft Learn の案内どおり、この形でまとめる。CI の blazor-prototype-windows ジョブと、
+  リリース（release.yml の desktop ジョブ。x64・arm64 のバンドル）で msbuild でビルドする
+-->
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Condition="'$(VisualStudioVersion)' == '' or '$(VisualStudioVersion)' &lt; '15.0'">
+    <VisualStudioVersion>15.0</VisualStudioVersion>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <!-- Store 用のバンドル（x64・arm64。.github/scripts/build-desktop-store.ps1） -->
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup>
+    <WapProjPath Condition="'$(WapProjPath)'==''">$(MSBuildExtensionsPath)\Microsoft\DesktopBridge\</WapProjPath>
+  </PropertyGroup>
+  <Import Project="$(WapProjPath)\Microsoft.DesktopBridge.props" />
+  <PropertyGroup>
+    <ProjectGuid>8f0c5b2e-3d4a-4e6b-9c71-2a5d8e9f1b34</ProjectGuid>
+    <TargetPlatformVersion>10.0.26100.0</TargetPlatformVersion>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <DefaultLanguage>ja-JP</DefaultLanguage>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <EntryPointProjectUniqueName>..\TTDeployTool.Controller.Desktop.Blazor.Wpf\TTDeployTool.Controller.Desktop.Blazor.Wpf.csproj</EntryPointProjectUniqueName>
+  </PropertyGroup>
+  <ItemGroup>
+    <AppxManifest Include="Package.appxmanifest">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- アプリのアイコン（オーナーの用意したもの、2026-11-14。docs/design/desktop/icon/render.js で SVG から作った画像） -->
+    <!-- WPF のプロジェクトのフォルダーに置くと、パッケージがアプリの出力からも探して止まった（MSB3030。CI、2026-11-14）ため、このプロジェクトに置く -->
+    <Content Include="Images\*.png" />
+  </ItemGroup>
+  <Import Project="$(WapProjPath)\Microsoft.DesktopBridge.targets" />
+  <ItemGroup>
+    <ProjectReference Include="..\TTDeployTool.Controller.Desktop.Blazor.Wpf\TTDeployTool.Controller.Desktop.Blazor.Wpf.csproj" />
+  </ItemGroup>
+</Project>

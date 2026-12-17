@@ -3,6 +3,7 @@ using Azure.Core;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using TTDeployTool.Application.Compose;
 using TTDeployTool.Domain.Deployment;
 using TTDeployTool.Infrastructure.Azure;
 
@@ -16,8 +17,8 @@ namespace TTDeployTool.Controller.Mcp.Tools;
 [McpServerToolType]
 public sealed class DeploymentTools
 {
-    public const string ComposeFileName = "docker-compose.yml";
-    public const string EnvFileName = ".env";
+    public const string ComposeFileName = ComposeExporter.ComposeFileName;
+    public const string EnvFileName = ComposeExporter.EnvFileName;
     public const string MaskedPassword = ToolSupport.MaskedPassword;
 
     /// <summary>azure_identity 引数の説明（HTTP のサーバーだけで使う）。</summary>
@@ -28,13 +29,26 @@ public sealed class DeploymentTools
     public const string PersistDbDescription =
         "Azure 上の DB のデータを Azure Files に置き、DB コンテナの再起動の後も残すか。省略時は既存の DB アプリの今の状態を引き継ぐ（新規は永続化しない）。永続化をやめるには false。ストレージの料金がかかる";
 
+    public const string ExpiresOnDescription =
+        "利用可能期限日（yyyy-MM-dd）、または none（期限なし）。期限は期限日の終わり（サーバーの時刻帯の 23:59:59）。" +
+        "省略時は、既存のデプロイの今の期限を引き継ぎ、無ければ今日から 32 日後。" + ExpiryNote;
+
+    public const string GroupDescription =
+        "グループ名（任意。用途・利用者ごとにデプロイを分ける。Azure のタグ tt-group に記録する。64 文字まで）。" +
+        "省略すると、既存のデプロイは今のグループを引き継ぎ、新しいデプロイはグループなし。タグは平文で見えるため、秘密の情報を入れない";
+
+    /// <summary>期限での削除の案内（計画・結果・説明で同じ文にする）。</summary>
+    public const string ExpiryNote = "期限を過ぎると、TTDeployTool のデスクトップアプリが自動で削除します（DB のデータも消えます。CLI・MCP サーバーは期限での削除をしません）。";
+
     internal static readonly IReadOnlyList<string> Constraints =
     [
         "検証環境向けのツールです。Azure 上の DB のデータは、既定では永続化されません（DB コンテナの再起動・再デプロイ・削除で消えます）。" +
         "persist_db=true で Azure Files に置くと再起動の後も残ります（ストレージの料金がかかり、plan_deletion では keep_db_data=true を指定しない限り削除されます）。",
+        "デプロイには利用可能期限があります（expires_on。省略すると新しいデプロイは今日から 32 日後、再デプロイは今の期限を引き継ぎ、none で期限なし）。" +
+        DeploymentTools.ExpiryNote,
         "SQL Server は Developer エディションです（本番環境では使えません）。",
-        "Azure 上の SQL Server 構成ではサンプル DB を作成できません（Timetracker のセットアップで空の DB を選択してください）。",
-        "Timetracker のメモリが 2Gi 以下だと、サンプル DB の作成が OutOfMemory で失敗することがあります。",
+        "Azure 上の SQL Server 構成ではサンプル DB を作成できません（TimeTracker のセットアップで空の DB を選択してください）。",
+        $"サンプル DB を作れる実用上の最低スペックは {DeploymentAdvisor.SampleDbMinimumText} です。これを下回ると、サンプル DB の作成ができない場合があります（TimeTracker は 2Gi 以下だと OutOfMemory で失敗します）。",
     ];
 
     private readonly McpServerSettings _settings;
@@ -98,21 +112,23 @@ public sealed class DeploymentTools
         [Description("DB 名（既定 timetracker）")] string? db_name = null,
         [Description("timetracker イメージのタグ（既定は DB 種別に応じたタグ）")] string? tt_tag = null,
         [Description("DB のパスワード。会話に残るため、サーバーの環境変数 TT_MCP_DB_PASSWORD での設定を推奨")] string? db_password = null,
-        [Description("Timetracker のパスワード。会話に残るため、サーバーの環境変数 TT_MCP_TRACKER_PASSWORD での設定を推奨")] string? tracker_password = null,
-        [Description("Timetracker の CPU（vCPU、既定 1.5）")] double? tt_cpu = null,
-        [Description("Timetracker のメモリ（Gi、既定 3.0）")] double? tt_memory_gi = null,
+        [Description("TimeTracker のパスワード。会話に残るため、サーバーの環境変数 TT_MCP_TRACKER_PASSWORD での設定を推奨")] string? tracker_password = null,
+        [Description("TimeTracker の CPU（vCPU、既定 1.5）")] double? tt_cpu = null,
+        [Description("TimeTracker のメモリ（Gi、既定 3.0）")] double? tt_memory_gi = null,
         [Description("DB の CPU（vCPU、既定 1.0）")] double? db_cpu = null,
         [Description("DB のメモリ（Gi、既定 2.0）")] double? db_memory_gi = null,
         [Description("Redis の CPU（vCPU、既定 0.5）")] double? redis_cpu = null,
         [Description("Redis のメモリ（Gi、既定 1.0）")] double? redis_memory_gi = null,
-        [Description(PersistDbDescription)] bool? persist_db = null)
+        [Description(PersistDbDescription)] bool? persist_db = null,
+        [Description(ExpiresOnDescription)] string? expires_on = null,
+        [Description(GroupDescription)] string? group = null)
     {
         var parameters = new DeploymentParameters
         {
             Subscription = subscription, ResourceGroup = resource_group, Location = location, AppName = app_name, DbType = db_type,
             DbName = db_name, TtTag = tt_tag, DbPassword = db_password, TrackerPassword = tracker_password,
             TtCpu = tt_cpu, TtMemoryGi = tt_memory_gi, DbCpu = db_cpu, DbMemoryGi = db_memory_gi, RedisCpu = redis_cpu, RedisMemoryGi = redis_memory_gi,
-            PersistDb = persist_db,
+            PersistDb = persist_db, ExpiresOn = expires_on, Group = group,
         };
         var resolved = parameters.Resolve(_settings);
         var (validationTarget, targetError) = ParseTarget(target);

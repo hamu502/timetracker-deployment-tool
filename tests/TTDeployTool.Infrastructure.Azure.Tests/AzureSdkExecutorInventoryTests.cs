@@ -4,10 +4,12 @@ using Azure.Core;
 using Azure.ResourceManager;
 using Azure.ResourceManager.AppContainers;
 using Azure.ResourceManager.AppContainers.Mocking;
+using Azure.ResourceManager.AppContainers.Models;
 using Azure.ResourceManager.Authorization.Mocking;
 using Azure.ResourceManager.Authorization.Models;
 using Azure.ResourceManager.Models;
 using Azure.ResourceManager.Resources;
+using Azure.ResourceManager.Resources.Models;
 using FluentAssertions;
 using Moq;
 using TTDeployTool.Common;
@@ -91,12 +93,44 @@ public class AzureSdkExecutorInventoryTests
         _arm.Setup(a => a.GetSubscriptionResource(It.IsAny<ResourceIdentifier>())).Returns(sub.Object);
         sub.Setup(s => s.GetResourceGroups()).Returns(rgs.Object);
         var existing = new Mock<ResourceGroupResource>();
-        existing.SetupGet(r => r.Data).Returns(ResourceManagerModelFactory.ResourceGroupData(name: RgName, location: AzureLocation.JapanEast));
+        existing.SetupGet(r => r.Data).Returns(ResourceManagerModelFactory.ResourceGroupData(
+            name: RgName, location: AzureLocation.JapanEast, tags: new Dictionary<string, string> { ["managed-by"] = "ttdeploytool" }));
         rgs.Setup(c => c.GetIfExistsAsync(RgName, It.IsAny<CancellationToken>())).ReturnsAsync(Found(existing.Object));
         rgs.Setup(c => c.GetIfExistsAsync("missing", It.IsAny<CancellationToken>())).ReturnsAsync(NotFound<ResourceGroupResource>());
 
-        (await Sut().GetResourceGroupAsync(SubscriptionId, RgName, Ct)).Should().Be(new ResourceGroupInfo(RgName, "japaneast"));
+        var rg = await Sut().GetResourceGroupAsync(SubscriptionId, RgName, Ct);
+        (rg!.Name, rg.Location).Should().Be((RgName, "japaneast"));
+        rg.Tags.Should().Equal(new Dictionary<string, string> { ["managed-by"] = "ttdeploytool" });
+        rg.CreatedByTool.Should().BeTrue();
         (await Sut().GetResourceGroupAsync(SubscriptionId, "missing", Ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ListResources_Should_Return_Names_And_Types()
+    {
+        var resource = new Mock<GenericResource>();
+        resource.SetupGet(r => r.Data).Returns(ResourceManagerModelFactory.GenericResourceData(
+            name: "app-env", resourceType: new ResourceType("Microsoft.App/managedEnvironments")));
+        _rg.Setup(r => r.GetGenericResourcesAsync(null, null, null, It.IsAny<CancellationToken>())).Returns(Pageable(resource.Object));
+
+        (await Sut().ListResourcesAsync(SubscriptionId, RgName, Ct)).Should().Equal(new AzureResourceInfo("app-env", "Microsoft.App/managedEnvironments"));
+    }
+
+    [Fact]
+    public async Task DeleteResourceGroup_Should_Delete_Existing_Resource_Group_Only()
+    {
+        var sub = new Mock<SubscriptionResource>();
+        var rgs = new Mock<ResourceGroupCollection>();
+        _arm.Setup(a => a.GetSubscriptionResource(It.IsAny<ResourceIdentifier>())).Returns(sub.Object);
+        sub.Setup(s => s.GetResourceGroups()).Returns(rgs.Object);
+        var existing = new Mock<ResourceGroupResource>();
+        existing.Setup(r => r.DeleteAsync(WaitUntil.Completed, null, It.IsAny<CancellationToken>())).ReturnsAsync(Mock.Of<ArmOperation>());
+        rgs.Setup(c => c.GetIfExistsAsync(RgName, It.IsAny<CancellationToken>())).ReturnsAsync(Found(existing.Object));
+        rgs.Setup(c => c.GetIfExistsAsync("missing", It.IsAny<CancellationToken>())).ReturnsAsync(NotFound<ResourceGroupResource>());
+
+        (await Sut().DeleteResourceGroupAsync(SubscriptionId, RgName, Ct)).Should().BeTrue();
+        (await Sut().DeleteResourceGroupAsync(SubscriptionId, "missing", Ct)).Should().BeFalse();
+        existing.Verify(r => r.DeleteAsync(WaitUntil.Completed, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -272,6 +306,37 @@ public class AzureSdkExecutorInventoryTests
     }
 
     [Fact]
+    public async Task CreateOrUpdateContainerApp_Should_Overwrite_Lifecycle_Tags_On_All_Apps()
+    {
+        var sent = new Dictionary<string, ContainerAppData>();
+        _apps.Setup(c => c.GetIfExistsAsync("app-db", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Found(App("app-db", tags: """{ "tt-expires-at": "2026-01-01T00:00:00Z" }""").Object));
+        _apps.Setup(c => c.GetIfExistsAsync("app-redis", It.IsAny<CancellationToken>())).ReturnsAsync(NotFound<ContainerAppResource>());
+        _apps.Setup(c => c.GetIfExistsAsync("app-tt", It.IsAny<CancellationToken>())).ReturnsAsync(NotFound<ContainerAppResource>());
+        foreach (var name in new[] { "app-db", "app-redis", "app-tt" })
+        {
+            var op = new Mock<ArmOperation<ContainerAppResource>>();
+            op.SetupGet(o => o.Value).Returns(App(name).Object);
+            _apps.Setup(c => c.CreateOrUpdateAsync(WaitUntil.Completed, name, It.IsAny<ContainerAppData>(), It.IsAny<CancellationToken>()))
+                .Callback<WaitUntil, string, ContainerAppData, CancellationToken>((_, n, data, _) => sent[n] = data)
+                .ReturnsAsync(op.Object);
+        }
+        var lifecycle = new Dictionary<string, string>
+        {
+            [DeploymentExpiry.ExpiresAtKey] = "2026-11-23T14:59:59Z", [DeploymentExpiry.DeployedAtKey] = "2026-10-22T00:00:00Z",
+        };
+        var opts = new DeployOptions
+        {
+            Subscription = SubscriptionId, ResourceGroup = RgName, AppName = "app", DbPassword = "x", TrackerPassword = "x", LifecycleTags = lifecycle,
+        };
+
+        await Sut().CreateOrUpdateContainerAppAsync(SubscriptionId, RgName, "app", "japaneast", opts, Env().Object, Ct);
+
+        foreach (var name in new[] { "app-db", "app-redis", "app-tt" })
+            sent[name].Tags.Should().Contain(lifecycle).And.Contain("managed-by", "ttdeploytool");
+    }
+
+    [Fact]
     public async Task EnsureContainerAppEnv_Should_Create_Environment_With_Managed_Tags()
     {
         ContainerAppManagedEnvironmentData? sent = null;
@@ -282,8 +347,91 @@ public class AzureSdkExecutorInventoryTests
             .Callback<WaitUntil, string, ContainerAppManagedEnvironmentData, CancellationToken>((_, _, data, _) => sent = data)
             .ReturnsAsync(op.Object);
 
-        await Sut().EnsureContainerAppEnvAsync(SubscriptionId, RgName, "app", "japaneast", Ct);
+        await Sut().EnsureContainerAppEnvAsync(SubscriptionId, RgName, "app", "japaneast", null, Ct);
 
         sent!.Tags.Should().BeEquivalentTo(ManagedTags.For("app"));
+    }
+
+    [Fact]
+    public async Task EnsureContainerAppEnv_Should_Include_Lifecycle_Tags_In_The_Create_Request()
+    {
+        // Environment はタグの変更でも数分「更新中」になるため、期限のタグは作成の要求に含める（No.60）
+        ContainerAppManagedEnvironmentData? sent = null;
+        var op = new Mock<ArmOperation<ContainerAppManagedEnvironmentResource>>();
+        op.SetupGet(o => o.Value).Returns(Env().Object);
+        _envs.Setup(c => c.GetIfExistsAsync("app-env", It.IsAny<CancellationToken>())).ReturnsAsync(NotFound<ContainerAppManagedEnvironmentResource>());
+        _envs.Setup(c => c.CreateOrUpdateAsync(WaitUntil.Completed, "app-env", It.IsAny<ContainerAppManagedEnvironmentData>(), It.IsAny<CancellationToken>()))
+            .Callback<WaitUntil, string, ContainerAppManagedEnvironmentData, CancellationToken>((_, _, data, _) => sent = data)
+            .ReturnsAsync(op.Object);
+        var lifecycle = new Dictionary<string, string>
+        {
+            [DeploymentExpiry.ExpiresAtKey] = "2026-11-30T15:00:00Z",
+            [DeploymentExpiry.DeployedAtKey] = "2026-10-26T01:00:00Z",
+        };
+
+        await Sut().EnsureContainerAppEnvAsync(SubscriptionId, RgName, "app", "japaneast", lifecycle, Ct);
+
+        sent!.Tags.Should().Contain(lifecycle).And.Contain(ManagedTags.For("app"));
+        // 作ったあとにタグの API で書き換えない
+        _arm.Verify(a => a.GetTagResource(It.IsAny<ResourceIdentifier>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetContainerAppSecrets_Should_Return_Names_And_Values_Or_Null()
+    {
+        var app = App("app-tt");
+        app.Setup(a => a.GetSecretsAsync(It.IsAny<CancellationToken>())).Returns(Pageable(
+            ArmAppContainersModelFactory.ContainerAppSecret("db-password", "DbPassw0rd!", null, null),
+            ArmAppContainersModelFactory.ContainerAppSecret("app-password", "TrackerPass!", null, null),
+            // Key Vault を参照するシークレットは値が返らない
+            ArmAppContainersModelFactory.ContainerAppSecret("kv", null, "System", new Uri("https://kv.example/secrets/x"))));
+        _apps.Setup(c => c.GetIfExistsAsync("app-tt", It.IsAny<CancellationToken>())).ReturnsAsync(Found(app.Object));
+        _apps.Setup(c => c.GetIfExistsAsync("missing", It.IsAny<CancellationToken>())).ReturnsAsync(NotFound<ContainerAppResource>());
+
+        var secrets = await Sut().GetContainerAppSecretsAsync(SubscriptionId, RgName, "app-tt", Ct);
+
+        secrets.Should().BeEquivalentTo(new Dictionary<string, string> { ["db-password"] = "DbPassw0rd!", ["app-password"] = "TrackerPass!" });
+        secrets!["DB-PASSWORD"].Should().Be("DbPassw0rd!");
+        (await Sut().GetContainerAppSecretsAsync(SubscriptionId, RgName, "missing", Ct)).Should().BeNull();
+        _log.ToString().Should().NotContain("DbPassw0rd!");
+    }
+
+    [Fact]
+    public async Task UpdateContainerAppTags_Should_Merge_Through_The_Tags_Api()
+    {
+        var tag = new Mock<TagResource>();
+        ResourceIdentifier? id = null;
+        TagResourcePatch? sent = null;
+        _arm.Setup(a => a.GetTagResource(It.IsAny<ResourceIdentifier>())).Callback<ResourceIdentifier>(i => id = i).Returns(tag.Object);
+        tag.Setup(t => t.UpdateAsync(WaitUntil.Completed, It.IsAny<TagResourcePatch>(), It.IsAny<CancellationToken>()))
+            .Callback<WaitUntil, TagResourcePatch, CancellationToken>((_, patch, _) => sent = patch)
+            .ReturnsAsync(Mock.Of<ArmOperation<TagResource>>());
+
+        await Sut().UpdateContainerAppTagsAsync(SubscriptionId, RgName, "app-tt",
+            new Dictionary<string, string> { [DeploymentExpiry.ExpiresAtKey] = "none" }, Ct);
+
+        id!.ToString().Should().Be($"/subscriptions/{SubscriptionId}/resourceGroups/{RgName}/providers/Microsoft.App/containerApps/app-tt/providers/Microsoft.Resources/tags/default");
+        sent!.PatchMode.Should().Be(TagPatchMode.Merge);
+        sent.TagValues.Should().Equal(new Dictionary<string, string> { [DeploymentExpiry.ExpiresAtKey] = "none" });
+        // アプリの PUT は使わない（シークレットの値が消えるため）
+        _apps.Verify(c => c.CreateOrUpdateAsync(It.IsAny<WaitUntil>(), It.IsAny<string>(), It.IsAny<ContainerAppData>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Storage_Tags_Should_Be_Merged_Through_The_Tags_Api()
+    {
+        ResourceIdentifier? id = null;
+        var tag = new Mock<TagResource>();
+        _arm.Setup(a => a.GetTagResource(It.IsAny<ResourceIdentifier>())).Callback<ResourceIdentifier>(i => id = i).Returns(tag.Object);
+        tag.Setup(t => t.UpdateAsync(WaitUntil.Completed, It.Is<TagResourcePatch>(p => p.PatchMode == TagPatchMode.Merge && p.TagValues["tt-expires-at"] == "none"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<ArmOperation<TagResource>>());
+
+        await Sut().UpdateStorageAccountTagsAsync(SubscriptionId, RgName, "ttapp12345678",
+            new Dictionary<string, string> { [DeploymentExpiry.ExpiresAtKey] = "none" }, Ct);
+
+        id!.ToString().Should().Be(
+            $"/subscriptions/{SubscriptionId}/resourceGroups/{RgName}/providers/Microsoft.Storage/storageAccounts/ttapp12345678/providers/Microsoft.Resources/tags/default");
+        tag.VerifyAll();
     }
 }

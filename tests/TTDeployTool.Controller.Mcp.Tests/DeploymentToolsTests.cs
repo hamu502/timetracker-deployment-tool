@@ -54,7 +54,8 @@ public sealed class DeploymentToolsTests : IDisposable
         result.Defaults.Should().Be(new DefaultValues("japaneast", "timetracker", "postgresql", "timetracker", 1.5, 3.0, 1.0, 2.0, 0.5, 1.0));
         result.AppNameRule.Should().Be(new AppNameRule(2, 26, @"^[a-z]([a-z0-9-]*[a-z0-9])?$", true));
         result.ResourceSuffixes.Should().Equal("-env", "-db", "-redis", "-tt");
-        result.Constraints.Should().HaveCount(4);
+        result.Constraints.Should().HaveCount(5);
+        result.Constraints.Should().Contain(c => c.Contains("expires_on") && c.Contains(DeploymentTools.ExpiryNote));
         result.TagListUrl.Should().Be("https://hub.docker.com/r/densocreate/timetracker/tags");
         result.Server.Should().Be(new ServerStatus("stdio", "azure-cli", new PasswordEnvStatus(false, false), false, false, null));
     }
@@ -97,6 +98,31 @@ public sealed class DeploymentToolsTests : IDisposable
             "********（引数）", "********（環境変数）", 1.5, 3.0, 1.0, 2.0, 0.5, 1.0));
         result.ResourceNames.Should().Be(new ResourceNames("demo-env", "demo-tt", "demo-db", "demo-redis"));
         Json(result).Should().NotContain(DbPassword).And.NotContain(TrackerPassword);
+    }
+
+    [Theory]
+    [InlineData("2026-12-01", true)]
+    [InlineData(" none ", true)]
+    [InlineData("12/01", false)]
+    public void ValidateDeployment_Should_Check_The_Expiry_Format(string expiresOn, bool valid)
+    {
+        var settings = new McpServerSettings { DbPassword = DbPassword, TrackerPassword = TrackerPassword };
+
+        var result = Tools(settings).ValidateDeployment(subscription: "sub", resource_group: "rg", expires_on: expiresOn);
+
+        result.Valid.Should().Be(valid);
+        if (!valid)
+            result.Errors.Should().Equal("expires-on には yyyy-MM-dd の日付か none を指定してください: 12/01");
+    }
+
+    [Fact]
+    public void ValidateDeployment_Should_Check_The_Group()
+    {
+        var settings = new McpServerSettings { DbPassword = DbPassword, TrackerPassword = TrackerPassword };
+
+        Tools(settings).ValidateDeployment(subscription: "sub", resource_group: "rg", group: " 営業 ").Resolved.Group.Should().Be("営業");
+        Tools(settings).ValidateDeployment(subscription: "sub", resource_group: "rg", group: new string('x', 65)).Errors
+            .Should().Equal("group（グループ名）は 64 文字までにしてください（65 文字）。");
     }
 
     [Fact]
@@ -190,10 +216,10 @@ public sealed class DeploymentToolsTests : IDisposable
     {
         var dir = Path.Combine(_root, "args");
 
-        var result = FileTools().GenerateCompose(dir, db_password: "ArgDbPass1!", tracker_password: "ArgTracker1!", tt_memory_gi: 2);
+        var result = FileTools().GenerateCompose(dir, db_password: "ArgDbPass1!", tracker_password: "ArgTracker1!", tt_tag: "7.0.0-linux-postgres");
 
         File.ReadAllText(result.EnvPath).Should().Contain("DB_PASSWORD=\"ArgDbPass1!\"").And.Contain("TIMETRACKER_PASSWORD=\"ArgTracker1!\"");
-        result.Warnings.Should().ContainSingle().Which.Should().Contain("OutOfMemory");
+        result.Warnings.Should().ContainSingle().Which.Should().Contain("'7.0.0-linux-postgres'");
     }
 
     [Theory]
@@ -417,7 +443,7 @@ public sealed class DeploymentToolsTests : IDisposable
         result.EnvFileName.Should().Be(".env");
         result.ComposeContent.Should().Be(ComposeGenerator.GenerateCompose(expected));
         result.EnvContent.Should().Be(ComposeGenerator.GenerateEnv(expected))
-            .And.Contain("DB_PASSWORD=\"<DB パスワードを設定>\"").And.Contain("TIMETRACKER_PASSWORD=\"<Timetracker のパスワードを設定>\"");
+            .And.Contain("DB_PASSWORD=\"<DB パスワードを設定>\"").And.Contain("TIMETRACKER_PASSWORD=\"<TimeTracker のパスワードを設定>\"");
         result.Warnings.Should().BeEmpty();
         result.NextSteps.Should().Contain(s => s.Contains(passwordRule));
         Json(result).Should().NotContain("Placeholder-Passw0rd");
