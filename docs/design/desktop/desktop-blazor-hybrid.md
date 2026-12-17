@@ -639,3 +639,4 @@ Blazor Hybrid 版を採用し、WinUI 3 版のブランチ（`feature/desktop-ap
 | ドキュメント | README のデスクトップアプリの節、`desktop-app-store.md`、`desktop-ui-tests.md`（冒頭に切り替えの注記）、Desktop Preview の文書（`desktop-preview.md`・`DESKTOP_PREVIEW_INSTALL.md`。冒頭に廃止の注記を入れ、記録として残す） |
 
 - Azure の UI テストは料金がかかり、承認（systemtest の環境）が要るため、CI では動かさない（Linux の CI では、環境変数が無いのでスキップする）。最初の実行は、オーナーの承認を得て手動で行う
+- Store 用のパッケージ（x64・arm64）を CI で作ると、arm64 のアップロード用のレイアウト（`obj\arm64\Release\PackageUploadLayout\…\wwwroot\_content\…`）のパスが 260 文字を超え、コピーできずに失敗した（MSB3021。b1dd9a1 の CI）。`build-desktop-store.ps1` で、リポジトリを短いドライブ名（`subst`）に割り当て、そこでビルドするようにした（release.yml と CI が同じスクリプトを使う）
