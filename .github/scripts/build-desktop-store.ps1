@@ -30,9 +30,9 @@ $identityName = if ($Name) { $Name } else { "TTDeployTool" }
 & "$PSScriptRoot/set-msix-identity.ps1" -Manifest $manifest -Tag $Tag -Name $identityName -Publisher $Publisher -PublisherDisplayName $PublisherDisplayName
 
 $out = [IO.Path]::GetFullPath($OutputDir) + [IO.Path]::DirectorySeparatorChar
-# .wapproj は参照のライブラリにも RID で問い合わせるため、両方のアーキテクチャの RID で復元する（無いと NETSDK1047）
+# .wapproj は参照のライブラリにも RID で問い合わせるため、両方のアーキテクチャの RID で復元する（無いと NETSDK1047。src/Directory.Build.props の DesktopStoreBuild）
 msbuild src/TTDeployTool.Controller.Desktop.Blazor.Package/TTDeployTool.Controller.Desktop.Blazor.Package.wapproj /restore `
-    /p:Configuration=Release /p:Platform=x64 "/p:RuntimeIdentifiers=win-x64%3Bwin-arm64" /p:WindowsPackageType=MSIX `
+    /p:Configuration=Release /p:Platform=x64 /p:DesktopStoreBuild=true /p:WindowsPackageType=MSIX `
     "/p:AppxBundlePlatforms=x64|arm64" /p:AppxBundle=Always /p:UapAppxPackageBuildMode=StoreUpload `
     /p:AppxPackageSigningEnabled=false "/p:AppxPackageDir=$out" "/p:DesktopClientId=$ClientId"
 if ($LASTEXITCODE -ne 0) { throw "Store 用のパッケージを作れませんでした（msbuild の終了コード $LASTEXITCODE）。" }
