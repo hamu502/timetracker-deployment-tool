@@ -100,8 +100,7 @@ public sealed class AzureUiTests
         await page.ShowAsync("Deployments");
         await page.TextTargetAsync("deployments", "リソースグループ");
         await page.TextFilterAsync("deployments", resourceGroup!);
-        await page.ClickIdAsync("Deployments.Load");
-        await Ui.WaitUntilAsync(() => page.Id("Deployments.Load").IsEnabledAsync(), "デプロイの一覧の読み込みが終わる", LoadTimeout);
+        await LoadDeploymentsAsync(page);
         await Assertions.Expect(page.PageText("deployments")).ToContainTextAsync("件目", Within(LoadTimeout));
         await page.SelectDeploymentAsync(appName);
         await page.ClickIdAsync("Row.ShowPasswords");
@@ -171,9 +170,22 @@ public sealed class AzureUiTests
 
         // 削除した後は、一覧に出ない
         await page.ShowAsync("Deployments");
-        await page.ClickIdAsync("Deployments.Load");
-        await Ui.WaitUntilAsync(() => page.Id("Deployments.Load").IsEnabledAsync(), "デプロイの一覧の読み込みが終わる", LoadTimeout);
+        await LoadDeploymentsAsync(page);
         await Assertions.Expect(page.PageText("deployments")).ToContainTextAsync("表示するデプロイはありません", Within(LoadTimeout));
+    }
+
+    // デプロイの一覧の「読み込む」を押し、読み込みが始まってから終わるのを待つ。押した直後はまだ始まっておらず「読み込む」が押せるため、
+    // それだけを待つと読み込みの途中で行を選んでしまい、終わったときに行が作り直されて、読んだパスワードが前の行に残った
+    // （Desktop System Test、run 50048993664）
+    private static async Task LoadDeploymentsAsync(IPage page)
+    {
+        await page.ClickIdAsync("Deployments.Load");
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (DateTime.UtcNow < until
+               && await page.Id("Deployments.Busy").CountAsync() == 0 && await page.Id("Deployments.Load").IsEnabledAsync())
+            await Task.Delay(50);
+        await Ui.WaitUntilAsync(async () => await page.Id("Deployments.Busy").CountAsync() == 0 && await page.Id("Deployments.Load").IsEnabledAsync(),
+            "デプロイの一覧の読み込みが終わる", LoadTimeout);
     }
 
     // ウィザードの今の手順（「対象（1 / 5）」「完了」など）
