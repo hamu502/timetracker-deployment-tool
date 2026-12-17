@@ -49,7 +49,9 @@ foreach ($package in $packages) {
     if ($family.Name -ne "Windows.Desktop" -or [version] $family.MinVersion -lt [version] "10.0.17763.0") {
         throw "$($package.Name): 対象 OS が $($family.Name) $($family.MinVersion) です（期待: Windows.Desktop 10.0.17763.0 以降）。"
     }
-    $capabilities = @($manifest.Package.Capabilities.ChildNodes | ForEach-Object { $_.GetAttribute("Name") } | Sort-Object)
+    # 要素だけを読む（パッケージによっては、コメントなどの要素でないノードが入る。2026-12-17）
+    $capabilities = @($manifest.Package.Capabilities.ChildNodes | Where-Object { $_.NodeType -eq [System.Xml.XmlNodeType]::Element } |
+        ForEach-Object { $_.GetAttribute("Name") } | Sort-Object)
     if (($capabilities -join ",") -ne "internetClient,runFullTrust") { throw "$($package.Name): 機能が $($capabilities -join ', ') です（期待: internetClient, runFullTrust）。" }
     $architectures += $identity.ProcessorArchitecture
     Write-Host "$($package.Name): $($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture) / $($family.MinVersion) / $($capabilities -join ', ')"
