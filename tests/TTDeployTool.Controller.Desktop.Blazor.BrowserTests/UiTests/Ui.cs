@@ -34,6 +34,9 @@ internal static class Ui
     public static async Task SelectDeploymentAsync(this IPage page, string appName)
     {
         var row = page.RowWith("Deployments", "AppName", appName);
+        // 行を押すと選択が切り替わるため、選んであれば押さない（期限の変更の後など、選んだままの行を押して外していた。Desktop System Test、run 50060471547）
+        if (await row.GetAttributeAsync("aria-selected") == "true")
+            return;
         for (var i = 0; i < 3; i++)
         {
             await row.ClickAsync();
