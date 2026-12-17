@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Blazor Hybrid の試作の MSIX のマニフェスト（docs/design/desktop/desktop-blazor-hybrid.md の 8）。本番のアプリ（TTDeployTool）と並べて入れられるよう、名前を変える。
+  デスクトップアプリの MSIX のマニフェスト（docs/design/desktop/desktop-blazor-hybrid.md の 8・16.27）。表示の名前は TTDeployTool（オーナーの依頼、2026-12-17:
+  「Blazor Hybrid の試作」の表記を消す）。Identity の Name は、CI と評価用のビルドでは試作の名前（TTDeployTool.BlazorPrototype。CI の同じランナーに WinUI 3 版
+  〔TTDeployTool〕も入れて比べるため）のままにし、リリース（release.yml）では TTDeployTool か Partner Center で予約した名前にする（build-desktop-store.ps1）。
   通知の起動（toastNotificationActivation・comServer）とサインイン時の起動（startupTask）は、本番のアプリと同じ登録（CLSID は試作のために作ったもの）。
   .wapproj では、アプリの実行ファイルはプロジェクトの名前のフォルダーの下に入る
 -->
@@ -16,7 +18,7 @@
   <Identity Name="TTDeployTool.BlazorPrototype" Publisher="CN=TTDeployTool" Version="0.1.0.0" />
 
   <Properties>
-    <DisplayName>TTDeployTool（Blazor Hybrid の試作）</DisplayName>
+    <DisplayName>TTDeployTool</DisplayName>
     <PublisherDisplayName>TTDeployTool</PublisherDisplayName>
     <Logo>Images\StoreLogo.png</Logo>
   </Properties>
@@ -32,8 +34,8 @@
   <Applications>
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="TTDeployTool（Blazor Hybrid の試作）"
-        Description="TTDeployTool のデスクトップアプリを Blazor Hybrid で作る試作（モックのデータだけ）。"
+        DisplayName="TTDeployTool"
+        Description="TimeTracker の検証環境を Azure Container Apps にデプロイ・確認・削除し、ローカル検証用の docker-compose を作ります。"
         BackgroundColor="transparent"
         Square150x150Logo="Images\Square150x150Logo.png"
         Square44x44Logo="Images\Square44x44Logo.png">
@@ -52,7 +54,7 @@
           </com:ComServer>
         </com:Extension>
         <uap5:Extension Category="windows.startupTask" Executable="TTDeployTool.Controller.Desktop.Blazor.Wpf\ttdeploytool-blazor.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap5:StartupTask TaskId="TTDeployToolStartup" Enabled="false" DisplayName="TTDeployTool（試作）" />
+          <uap5:StartupTask TaskId="TTDeployToolStartup" Enabled="false" DisplayName="TTDeployTool" />
         </uap5:Extension>
       </Extensions>
     </Application>

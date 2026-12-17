@@ -31,7 +31,7 @@ CI の実行の **Summary** の下の **Artifacts** から `ttdeploytool-blazor-
    ```powershell
    Add-AppxPackage -Path "C:\Users\<名前>\Downloads\ttdeploytool-blazor-prototype-msix\TTDeployTool-BlazorPrototype-x64.msix"
    ```
-4. スタート メニューの「**TTDeployTool（Blazor Hybrid の試作）**」で起動する（名前は試作のまま。ウィンドウの題は「TTDeployTool」）。サインインの画面が出る。
+4. スタート メニューの「**TTDeployTool**」で起動する（名前は試作のまま。ウィンドウの題は「TTDeployTool」）。サインインの画面が出る。
 
 ## 3. 確かめること
 実機で確かめるのは、**CI の自動テストでは確かめられないもの**だけにしている（2026-11-14 に見直した。オーナーの依頼: 実機での確認の項目を少なくする）。WAM のサインインの窓、本物の Azure と会社のネットワーク、Windows の通知領域・通知・サインイン時の起動・ファイルの選択の窓、日本語の変換（IME）と時計の選択の部品、Windows のフォント・拡大率・明暗の設定での見た目。

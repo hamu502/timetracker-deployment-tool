@@ -57,7 +57,7 @@ public partial class App : System.Windows.Application
             AppDomain.CurrentDomain.UnhandledException += (_, error) => appLogger.LogCritical(error.ExceptionObject as Exception, "処理されなかった例外（AppDomain）");
             DispatcherUnhandledException += (_, error) => appLogger.LogCritical(error.Exception, "処理されなかった例外");
             TaskScheduler.UnobservedTaskException += (_, error) => appLogger.LogError(error.Exception, "待たれなかったタスクの例外");
-            appLogger.LogInformation("起動しました（版 {Version}・Blazor Hybrid）", typeof(App).Assembly.GetName().Version);
+            appLogger.LogInformation("起動しました（版 {Version}）", typeof(App).Assembly.GetName().Version);
 
             // 通知を押したときに、そのジョブを開く（Register の前に NotificationInvoked を登録する。docs/design/desktop/desktop-jobs.md の 5.1）
             AppNotificationManager.Default.NotificationInvoked += (_, args) =>

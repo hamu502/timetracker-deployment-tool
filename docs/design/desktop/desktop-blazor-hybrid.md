@@ -612,3 +612,14 @@ WinUI 3 版の UI テストとの対応（名前は同じ。中身の違い）:
   （BlazorWebView は WebView2 の描いたものを WPF の画面の中に映すため、上に重ねられる）。色は Windows のアプリのモード（明るい・濃い）に合わせる。
   Windows の確認（`recoveredAfterLongLock`）で、作り直す間に 1 回出て、終わったら外れることを確かめる（`MainWindow.ShowOverlay`・`RecoverAsync`）
 - 実機での確認（2026-11-19、CI run 44463835697 の MSIX）: ロックから戻ったときの「画面を読み直しています…」の表示と、元の画面に戻ることを、オーナーが確かめて OK
+
+### 16.27 リリースの自動化・アプリ名・版の番号（オーナーの依頼、2026-12-17。オーナーの判断で Blazor Hybrid 版を採用した）
+| 項目 | 内容 | 主な場所 |
+|---|---|---|
+| デスクトップのジョブ | `release.yml` の `desktop` ジョブを、WinUI 3 版（`src/TTDeployTool.Controller.Desktop`）から Blazor Hybrid 版（`.wapproj`）に切り替えた。x64・arm64 のバンドルの `.msixupload`（Store 用。署名なし）を作り、中身を確かめて Release に載せる。CI（`blazor-prototype-windows`）でも同じ作り方で作って確かめる（リリースのときに初めて失敗しないように） | `.github/scripts/build-desktop-store.ps1`・`release.yml`・`ci.yml` |
+| タグ付けのワークフロー | 「Create Release」（`tag-release.yml`）: 版（X.Y.Z）を入れて実行すると、形・まだ無いタグか・今までの最新の版より大きいかを確かめ、実行したブランチ（ふつうは main）の最新のコミットにタグ `vX.Y.Z` を付けて push し、`release.yml` を呼ぶ（既定のトークンで push したタグでは、ほかのワークフローが動かないため。`release.yml` に `workflow_call` を足した）。タグを手で push しても、今までどおりリリースできる | `tag-release.yml`・`release.yml` |
+| アプリ名 | スタート メニューなどの表示の名前から「Blazor Hybrid の試作」を消し、「TTDeployTool」にした（説明・サインイン時の起動の名前も）。ログの「起動しました（版 …・Blazor Hybrid）」も「起動しました（版 …）」に。パッケージの ID（Identity の Name）は、CI と評価用のビルドでは `TTDeployTool.BlazorPrototype` のまま（CI の同じランナーに WinUI 3 版〔`TTDeployTool`〕も入れて比べるため）。リリースでは `TTDeployTool` か、Partner Center で予約した名前（リポジトリの変数 `TT_DESKTOP_IDENTITY_NAME`） | `Package.appxmanifest`・`build-desktop-store.ps1` |
+| 版の番号 | 0.8.x は、既に v0.9.0 まで出しているため使えない（版を戻すと、Release の並びと、Store・MSIX の更新〔版を上げないと更新できない〕が崩れる）。v0.10.0（試作の扱いを続ける）と v1.0.0（デスクトップアプリを入れた最初の正式版）を比べ、オーナーの判断で 1.0.x にした。Store の版は X.Y.Z.0 になる（評価用の Desktop Preview の 0.1.N より大きい） | — |
+
+- Store への提出の自動化（msstore・Partner Center の提出の API）は、初回の提出を手作業で行った後に検討する
+- `release.yml` と Desktop Preview は変えない決まりだったが、この項目はオーナーの依頼で `release.yml` を変えた（Desktop Preview は変えていない）

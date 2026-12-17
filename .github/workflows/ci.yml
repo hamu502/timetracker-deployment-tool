@@ -620,6 +620,18 @@ jobs:
       shell: pwsh
       run: ./.github/scripts/measure-desktop-app.ps1 -Name "WinUI 3 (MSIX, mock build)" -AppUserModelId $env:WINUI_AUMID -ProcessName ttdeploytool-desktop -Output TestResults/measure-winui.json
 
+    # リリース（release.yml の desktop ジョブ）と同じ作り方で、Store 用のパッケージ（.msixupload。x64・arm64）を作って中身を確かめる
+    # （リリースのときに初めて失敗しないように。docs/design/desktop/desktop-blazor-hybrid.md の 16.27）。マニフェストは後で戻す
+    - name: Build the Store package (same as the release)
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: |
+        try {
+          ./.github/scripts/build-desktop-store.ps1 -Tag v1.0.0 -OutputDir StorePackages
+        } finally {
+          git checkout -- src/TTDeployTool.Controller.Desktop.Blazor.Package/Package.appxmanifest
+        }
+
     - name: Upload test results
       if: always()
       uses: actions/upload-artifact@v7

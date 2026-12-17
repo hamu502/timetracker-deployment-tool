@@ -55,7 +55,8 @@
    | `TT_DESKTOP_PUBLISHER_DISPLAY_NAME` | 3 章の 3 の「発行元の表示名」 |
    | `TT_DESKTOP_CLIENT_ID` | 2 章の 2 の「アプリケーション（クライアント）ID」 |
 
-2. 通常どおり `vX.Y.Z` のタグを push してリリースする。`release.yml` の `desktop` ジョブが、マニフェストの版を `X.Y.Z.0` に、ID を上の変数の値にして `.msixupload` を作り（`.github/scripts/set-msix-identity.ps1`）、中身を確かめて（`check-msix.ps1`）Release に載せる
+2. リリースする。GitHub の「Actions」→「Create Release」→「Run workflow」で版（例: `1.0.0`。`v` は付けない）を入れて実行すると、main の最新のコミットにタグ `vX.Y.Z` を付け、`release.yml` を呼んでリリースする（2026-12-17 から。`desktop-blazor-hybrid.md` の 16.27）。今までどおり `vX.Y.Z` のタグを手で push してもよい。
+   `release.yml` の `desktop` ジョブが、デスクトップアプリ（Blazor Hybrid の WPF のホスト）のマニフェストの版を `X.Y.Z.0` に、ID を上の変数の値にして、x64・arm64 の `.msixupload` を作り（`.github/scripts/build-desktop-store.ps1`）、中身を確かめて（`check-msix.ps1`）Release に載せる
 3. Release の `ttdeploytool-desktop-vX.Y.Z.msixupload` を取得する
 
 > [!NOTE]
@@ -71,7 +72,7 @@
 | 年齢区分 | IARC のアンケートに答える（[ポリシー 11.11](https://learn.microsoft.com/ja-jp/windows/apps/publish/store-policies)。暴力・課金・ユーザー間のやり取りなどは無い） |
 | パッケージ | 4 章で取得した `.msixupload` をアップロードする。対象のデバイスは「デスクトップ」 |
 | ストア登録情報（日本語） | 説明（例: 「TimeTracker の検証環境を Azure Container Apps にデプロイ・確認・削除し、ローカル検証用の docker-compose を作ります。」）、スクリーンショット（1 枚以上）、検索用のキーワード |
-| 申請オプション | 制限付き機能 `runFullTrust` の用途: 「WinUI 3 のデスクトップアプリ（Windows App SDK）として動作するために必要です。Azure Resource Manager への接続と、利用者が選んだフォルダーへのファイルの保存を行います。」。認定の担当者への注記: 下記 |
+| 申請オプション | 制限付き機能 `runFullTrust` の用途: 「WPF と WebView2 のデスクトップアプリ（.NET・Windows App SDK）として動作するために必要です。Azure Resource Manager への接続と、利用者が選んだフォルダーへのファイルの保存を行います。」。認定の担当者への注記: 下記 |
 
 認定の担当者への注記（例）:
 ```
